@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel AI — Live Weapon Detection (Phase 1 Demo)</title>
+
+<!-- TensorFlow.js + COCO-SSD object detection model -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@400;600;700;800&family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@400;500;600;700&display=swap');
+
+:root{
+  --bg:#03030A; --s1:#06060F; --s2:#09091A; --s3:#0D0D20;
+  --border:#18182E; --g:#00FF66; --b:#00AAFF; --r:#FF1133;
+  --a:#FF8800; --p:#9955FF; --text:#C4C4E0; --dim:#505078; --muted:#1A1A2E;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:'Barlow Condensed',sans-serif;
+  min-height:100vh; overflow-x:hidden;
+}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:var(--s1);}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
+
+/* Top bar */
+.topbar{
+  height:54px; background:var(--s1); border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:16px; padding:0 20px;
+  position:sticky; top:0; z-index:100;
+}
+.logo{font-family:'Oxanium';font-weight:800;font-size:17px;color:var(--g);letter-spacing:3px;}
+.logo span{color:var(--b);}
+.proj-badge{
+  background:var(--a)15; border:1px solid var(--a)44; color:var(--a);
+  padding:4px 12px; border-radius:4px; font-family:'Space Mono';
+  font-size:11px; margin-left:auto;
+}
+
+/* Layout */
+.wrap{display:grid;grid-template-columns:1fr 360px;gap:16px;padding:16px;max-width:1500px;margin:0 auto;}
+@media(max-width:900px){.wrap{grid-template-columns:1fr;}}
+
+.panel{background:var(--s2);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.panel-hd{
+  background:var(--s3);padding:11px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;
+}
+.panel-hd .bar{width:3px;height:15px;border-radius:2px;}
+.panel-hd .ttl{font-family:'Oxanium';font-weight:700;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;flex:1;}
+
+/* Camera */
+.cam-wrap{position:relative;background:#000;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;}
+#video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1);}
+#overlay{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);}
+
+.cam-status{
+  position:absolute;top:12px;left:12px;z-index:5;
+  background:#000000cc;padding:6px 12px;border-radius:4px;
+  font-family:'Space Mono';font-size:11px;display:flex;align-items:center;gap:8px;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--g);animation:pulse 1.5s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.alert-banner{
+  position:absolute;bottom:0;left:0;right:0;z-index:5;
+  background:linear-gradient(transparent,var(--r)33);
+  border-top:2px solid var(--r);padding:16px;
+  font-family:'Oxanium';font-weight:800;font-size:18px;color:var(--r);
+  letter-spacing:2px;text-align:center;display:none;
+  animation:flash .6s infinite;
+}
+@keyframes flash{0%,100%{opacity:1}50%{opacity:.6}}
+
+/* Start screen */
+.start-screen{
+  position:absolute;inset:0;background:var(--s1);z-index:10;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:30px;
+}
+.start-screen h2{font-family:'Oxanium';font-weight:800;font-size:24px;color:var(--text);margin-bottom:10px;letter-spacing:1px;}
+.start-screen p{font-family:'Space Mono';font-size:12px;color:var(--dim);margin-bottom:24px;max-width:380px;line-height:1.7;}
+.btn{
+  background:var(--b)18;border:1px solid var(--b);color:var(--b);
+  padding:13px 28px;border-radius:8px;font-family:'Oxanium';font-weight:700;
+  font-size:13px;letter-spacing:1.5px;cursor:pointer;transition:all .2s;
+}
+.btn:hover{background:var(--b)28;}
+.btn-g{background:var(--g)18;border-color:var(--g);color:var(--g);}
+.btn-g:hover{background:var(--g)28;}
+
+.spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--b);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:18px;}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Stats */
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;}
+.stat{background:var(--s3);border-radius:8px;padding:12px;text-align:center;}
+.stat .v{font-family:'Oxanium';font-weight:800;font-size:24px;line-height:1;}
+.stat .l{font-family:'Barlow Condensed';font-weight:600;font-size:11px;color:var(--dim);letter-spacing:1px;text-transform:uppercase;margin-top:5px;}
+
+/* Detection log */
+.log{max-height:280px;overflow-y:auto;}
+.log-row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:13px;}
+.chip{padding:2px 9px;border-radius:3px;font-family:'Space Mono';font-size:10px;}
+.log-empty{padding:20px;text-align:center;font-family:'Space Mono';font-size:11px;color:var(--dim);}
+
+/* Roadmap */
+.road-item{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);}
+.road-check{width:20px;height:20px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:bold;}
+.road-done{background:var(--g);color:#000;}
+.road-pending{background:var(--muted);color:var(--dim);border:1px solid var(--border);}
+.road-txt{font-family:'Barlow Condensed';font-size:13px;}
+.road-phase{font-family:'Space Mono';font-size:9px;letter-spacing:1px;text-transform:uppercase;}
+
+/* Progress bar */
+.progress-wrap{padding:16px;}
+.progress-bar{height:10px;background:var(--s3);border-radius:5px;overflow:hidden;margin:10px 0;}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--g),var(--b));border-radius:5px;transition:width 1s;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">⬡ SENTINEL<span>·AI</span></div>
+  <span style="font-family:'Space Mono';font-size:11px;color:var(--dim);">Real-Time Weapon Detection · Phase 1</span>
+  <div class="proj-badge" id="projBadge">◐ PROJECT ~35% COMPLETE</div>
+</div>
+
+<div class="wrap">
+  <!-- LEFT: Camera + detection -->
+  <div style="display:flex;flex-direction:column;gap:16px;">
+    <div class="panel">
+      <div class="panel-hd">
+        <div class="bar" style="background:var(--g);"></div>
+        <div class="ttl">Live Detection Feed — RGB Camera</div>
+        <span id="fpsTag" style="font-family:'Space Mono';font-size:11px;color:var(--g);">-- FPS</span>
+      </div>
+      <div class="cam-wrap">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="cam-status" id="camStatus" style="display:none;">
+          <span class="dot"></span><span>LIVE · YOLO-style detection active</span>
+        </div>
+        <div class="alert-banner" id="alertBanner">⚠ WEAPON DETECTED</div>
+
+        <!-- Start screen -->
+        <div class="start-screen" id="startScreen">
+          <div style="font-size:46px;margin-bottom:14px;">🎥</div>
+          <h2>Live Weapon Detection Demo</h2>
+          <p>
+            This Phase-1 prototype uses your <b>webcam</b> + a real AI object-detection
+            model (TensorFlow.js COCO-SSD) running fully in your browser.<br><br>
+            It detects <b style="color:var(--r);">knives &amp; sharp objects</b> and tracks people in real time.
+            No video leaves your device.
+          </p>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+            <button class="btn btn-g" id="startBtn">▶ START CAMERA &amp; DETECTION</button>
+            <button class="btn" id="demoBtn" style="background:var(--a)18;border-color:var(--a);color:var(--a);">🎬 RUN DEMO (No Webcam)</button>
+          </div>
+          <p style="margin-top:16px;font-size:10px;">
+            ⚠ Allow camera permission when prompted. Best on Chrome (laptop).
+          </p>
+        </div>
+
+        <!-- Loading -->
+        <div class="start-screen" id="loadScreen" style="display:none;">
+          <div class="spinner"></div>
+          <h2 id="loadTitle">Loading AI Model…</h2>
+          <p id="loadDesc">Downloading detection model (~5 MB). One-time only.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="panel">
+      <div class="panel-hd"><div class="bar" style="background:var(--b);"></div><div class="ttl">Live Statistics</div></div>
+      <div class="stats-grid">
+        <div class="stat"><div class="v" id="sFps" style="color:var(--g);">0</div><div class="l">FPS</div></div>
+        <div class="stat"><div class="v" id="sObjects" style="color:var(--b);">0</div><div class="l">Objects Tracked</div></div>
+        <div class="stat"><div class="v" id="sAlerts" style="color:var(--r);">0</div><div class="l">Weapon Alerts</div></div>
+        <div class="stat"><div class="v" id="sPeople" style="color:var(--a);">0</div><div class="l">People Detected</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Log + roadmap -->
+  <div style="display:flex;flex-direction:column;gap:16px;">
+    <!-- Detection log -->
+    <div class="panel">
+      <div class="panel-hd">
+        <div class="bar" style="background:var(--p);"></div>
+        <div class="ttl">Detection Log</div>
+        <span id="logCount" style="font-family:'Space Mono';font-size:10px;color:var(--p);">0 events</span>
+      </div>
+      <div class="log" id="log">
+        <div class="log-empty">No detections yet. Start the camera to begin monitoring.</div>
+      </div>
+    </div>
+
+    <!-- Project completion -->
+    <div class="panel">
+      <div class="panel-hd"><div class="bar" style="background:var(--a);"></div><div class="ttl">Project Completion Status</div></div>
+      <div class="progress-wrap">
+        <div style="display:flex;justify-content:space-between;font-family:'Space Mono';font-size:11px;">
+          <span style="color:var(--dim);">Overall Progress</span>
+          <span style="color:var(--g);" id="progPct">35%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:35%;"></div></div>
+      </div>
+      <div class="road-phase" style="padding:4px 14px;color:var(--g);">✓ Phase 1 — Current (Done)</div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Live RGB camera detection</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Real-time object detection (AI model)</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Bounding boxes + confidence scores</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Alert system + detection logging</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Web dashboard interface</div></div>
+
+      <div class="road-phase" style="padding:10px 14px 4px;color:var(--a);">◷ Phase 2 — Pending</div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Custom YOLOv8 model (guns + knives dataset)</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Thermal camera (FLIR) fusion</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Concealed weapon (thermal anomaly)</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Jetson Nano edge deployment</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Hardware buzzer + SMS alerts</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const video    = document.getElementById('video');
+const overlay  = document.getElementById('overlay');
+const ctx      = overlay.getContext('2d');
+const startBtn = document.getElementById('startBtn');
+const startScreen = document.getElementById('startScreen');
+const loadScreen  = document.getElementById('loadScreen');
+const loadTitle   = document.getElementById('loadTitle');
+const loadDesc    = document.getElementById('loadDesc');
+const camStatus   = document.getElementById('camStatus');
+const alertBanner = document.getElementById('alertBanner');
+
+// Stats elements
+const sFps=document.getElementById('sFps'), sObjects=document.getElementById('sObjects'),
+      sAlerts=document.getElementById('sAlerts'), sPeople=document.getElementById('sPeople'),
+      fpsTag=document.getElementById('fpsTag'), logEl=document.getElementById('log'),
+      logCount=document.getElementById('logCount');
+
+let model=null, running=false, alertCount=0, logEvents=[];
+let lastTime=performance.now(), frames=0, fps=0;
+let alertTimeout=null;
+
+// What COCO-SSD classes we treat as weapons / threats
+const WEAPON_CLASSES = ['knife','scissors'];
+// Color map
+const COLORS = { weapon:'#FF1133', person:'#00FF66', other:'#00AAFF' };
+
+startBtn.addEventListener('click', startSystem);
+
+async function startSystem(){
+  startScreen.style.display='none';
+  loadScreen.style.display='flex';
+
+  // 1. Load camera
+  try{
+    loadTitle.textContent='Accessing Camera…';
+    loadDesc.textContent='Please allow camera permission.';
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }, audio:false
+    });
+    video.srcObject = stream;
+    await new Promise(res => video.onloadedmetadata = res);
+    overlay.width  = video.videoWidth;
+    overlay.height = video.videoHeight;
+  }catch(e){
+    loadScreen.innerHTML = `
+      <div style="font-size:46px;margin-bottom:14px;">🚫</div>
+      <h2 style="color:var(--r);">Camera Access Denied</h2>
+      <p>Could not access the webcam. Please:<br><br>
+      • Allow camera permission in your browser<br>
+      • Make sure no other app is using the camera<br>
+      • Open this file in <b>Chrome on a laptop</b><br><br>
+      Error: ${e.message}</p>
+      <button class="btn" onclick="location.reload()">↺ TRY AGAIN</button>`;
+    return;
+  }
+
+  // 2. Load AI model
+  try{
+    loadTitle.textContent='Loading AI Model…';
+    loadDesc.textContent='Downloading detection model (~5 MB). One-time only.';
+    model = await cocoSsd.load({ base:'lite_mobilenet_v2' });
+  }catch(e){
+    loadScreen.innerHTML = `
+      <div style="font-size:46px;margin-bottom:14px;">⚠</div>
+      <h2 style="color:var(--r);">Model Load Failed</h2>
+      <p>Could not load the AI model. Check your internet connection.<br><br>Error: ${e.message}</p>
+      <button class="btn" onclick="location.reload()">↺ RETRY</button>`;
+    return;
+  }
+
+  // 3. Start detection
+  loadScreen.style.display='none';
+  camStatus.style.display='flex';
+  running=true;
+  detectLoop();
+}
+
+async function detectLoop(){
+  if(!running) return;
+
+  // FPS calc
+  frames++;
+  const now=performance.now();
+  if(now-lastTime>=1000){ fps=frames; frames=0; lastTime=now;
+    sFps.textContent=fps; fpsTag.textContent=fps+' FPS'; }
+
+  // Run detection
+  let predictions=[];
+  try{ predictions = await model.detect(video); }catch(e){}
+
+  // Clear & redraw
+  ctx.clearRect(0,0,overlay.width,overlay.height);
+
+  let peopleCount=0, weaponDetected=false;
+
+  predictions.forEach(p=>{
+    const [x,y,w,h] = p.bbox;
+    const isWeapon = WEAPON_CLASSES.includes(p.class);
+    const isPerson = p.class==='person';
+    if(isPerson) peopleCount++;
+
+    const color = isWeapon?COLORS.weapon : isPerson?COLORS.person : COLORS.other;
+
+    // Box
+    ctx.strokeStyle=color; ctx.lineWidth=isWeapon?4:2;
+    ctx.strokeRect(x,y,w,h);
+
+    // Corner accents for weapons
+    if(isWeapon){
+      ctx.fillStyle=color+'22'; ctx.fillRect(x,y,w,h);
+      weaponDetected=true;
+    }
+
+    // Label (note: canvas is mirrored, so flip text)
+    ctx.save();
+    ctx.scale(-1,1);
+    const label = `${isWeapon?'⚠ WEAPON: ':''}${p.class} ${Math.round(p.score*100)}%`;
+    ctx.font='bold 16px "Space Mono", monospace';
+    const tw=ctx.measureText(label).width;
+    ctx.fillStyle=color;
+    ctx.fillRect(-(x+tw+12), y-24, tw+12, 22);
+    ctx.fillStyle = isWeapon?'#fff':'#000';
+    ctx.fillText(label, -(x+tw+6), y-8);
+    ctx.restore();
+
+    // Log weapon detections
+    if(isWeapon && p.score>0.55){ logDetection(p); }
+  });
+
+  // Update stats
+  sObjects.textContent=predictions.length;
+  sPeople.textContent=peopleCount;
+
+  // Alert banner
+  if(weaponDetected){
+    alertBanner.style.display='block';
+    clearTimeout(alertTimeout);
+    alertTimeout=setTimeout(()=>{ alertBanner.style.display='none'; },800);
+  }
+
+  requestAnimationFrame(detectLoop);
+}
+
+let lastLogTime=0;
+function logDetection(p){
+  const now=Date.now();
+  if(now-lastLogTime<2000) return;  // throttle: max 1 log / 2s
+  lastLogTime=now;
+
+  alertCount++;
+  sAlerts.textContent=alertCount;
+
+  const t=new Date();
+  const ev={
+    cls:p.class.toUpperCase(),
+    conf:Math.round(p.score*100),
+    time:t.toLocaleTimeString('en-US',{hour12:false}),
+  };
+  logEvents.unshift(ev);
+  if(logEvents.length>50) logEvents.pop();
+  renderLog();
+}
+
+function renderLog(){
+  logCount.textContent=logEvents.length+' events';
+  if(logEvents.length===0){
+    logEl.innerHTML='<div class="log-empty">No detections yet.</div>';
+    return;
+  }
+  logEl.innerHTML=logEvents.map(e=>`
+    <div class="log-row">
+      <span class="chip" style="background:var(--r)18;color:var(--r);border:1px solid var(--r)44;">${e.cls}</span>
+      <div style="flex:1;height:5px;background:var(--muted);border-radius:3px;overflow:hidden;">
+        <div style="width:${e.conf}%;height:100%;background:${e.conf>80?'var(--r)':'var(--a)'};"></div>
+      </div>
+      <span style="font-family:'Space Mono';font-size:10px;color:${e.conf>80?'var(--r)':'var(--a)'};">${e.conf}%</span>
+      <span style="font-family:'Space Mono';font-size:10px;color:var(--dim);">${e.time}</span>
+    </div>`).join('');
+}
+
+/* ═══════════════════════════════════════
+   DEMO MODE — animated simulation
+   No webcam required
+═══════════════════════════════════════ */
+document.getElementById('demoBtn').addEventListener('click', startDemo);
+
+function startDemo(){
+  // Hide start screen
+  document.getElementById('startScreen').style.display='none';
+  document.getElementById('camStatus').style.display='flex';
+
+  const canvas = document.getElementById('overlay');
+  const ctx = canvas.getContext('2d');
+
+  // Make canvas fill the wrapper
+  const camWrap = canvas.parentElement;
+  canvas.width  = camWrap.offsetWidth  || 640;
+  canvas.height = camWrap.offsetHeight || 480;
+  canvas.style.transform = 'none'; // no mirror flip for demo
+
+  // Create a background video-like canvas (draw a dark corridor scene)
+  let tick = 0;
+  let alertCount = 0;
+  let peopleCount = 1;
+  let objCount = 0;
+  let frameCount = 0;
+  let lastFpsTime = Date.now();
+  let demoFps = 0;
+
+  // Bounding box state
+  let bboxes = [
+    { x: 180, y: 90, w: 110, h: 200, cls: 'PERSON', conf: 99, color: '#00FF66', moving: true, vx: 0.6, vy: 0 },
+    { x: 200, y: 130, w: 70,  h: 90,  cls: 'KNIFE',  conf: 91, color: '#FF1133', moving: true, vx: 0.6, vy: 0 },
+  ];
+  let weaponDetected = false;
+  let alertFlash = 0;
+
+  function drawScene(){
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+
+    // ── Background: dark corridor ──
+    const bgGrad = ctx.createLinearGradient(0,0,0,H);
+    bgGrad.addColorStop(0,'#03030A');
+    bgGrad.addColorStop(1,'#05051A');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0,0,W,H);
+
+    // Floor perspective lines
+    ctx.strokeStyle = '#18182E';
+    ctx.lineWidth = 1;
+    for(let i=0;i<8;i++){
+      ctx.beginPath();
+      ctx.moveTo(W/2, H*0.4);
+      ctx.lineTo(i*(W/7), H);
+      ctx.stroke();
+    }
+    // Ceiling lines
+    ctx.beginPath();
+    ctx.moveTo(W*0.1,0); ctx.lineTo(W/2,H*0.4); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(W*0.9,0); ctx.lineTo(W/2,H*0.4); ctx.stroke();
+
+    // Horizon line
+    ctx.strokeStyle = '#18182E44';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0,H*0.4); ctx.lineTo(W,H*0.4);
+    ctx.stroke();
+
+    // Subtle grid overlay
+    ctx.strokeStyle = '#00AAFF08';
+    ctx.lineWidth = 0.5;
+    for(let y=0;y<H;y+=30){
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+    }
+    for(let x=0;x<W;x+=30){
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
+    }
+
+    // ── Moving person silhouette ──
+    const p = bboxes[0];
+    const px = p.x + p.w/2;
+    const py = p.y;
+    const ph = p.h;
+    // Body
+    ctx.fillStyle = '#161630';
+    ctx.fillRect(px-18, py+ph*0.3, 36, ph*0.55);
+    // Head
+    ctx.beginPath();
+    ctx.ellipse(px, py+ph*0.12, 14, 16, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#1A1A38';
+    ctx.fill();
+    // Legs
+    ctx.fillStyle = '#101028';
+    ctx.fillRect(px-16, py+ph*0.75, 14, ph*0.25);
+    ctx.fillRect(px+2,  py+ph*0.75, 14, ph*0.25);
+    // Arms
+    ctx.fillRect(px-28, py+ph*0.32, 12, ph*0.35);
+    ctx.fillRect(px+16, py+ph*0.32, 12, ph*0.35);
+
+    // ── Scan line animation ──
+    const scanY = ((tick * 2.5) % (H + 40)) - 20;
+    const scanGrad = ctx.createLinearGradient(0, scanY-4, 0, scanY+4);
+    scanGrad.addColorStop(0, 'transparent');
+    scanGrad.addColorStop(0.5, '#00AAFF33');
+    scanGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = scanGrad;
+    ctx.fillRect(0, scanY-4, W, 8);
+
+    // ── Bounding boxes ──
+    weaponDetected = false;
+    bboxes.forEach(b=>{
+      // Move bbox
+      if(b.moving){
+        b.x += b.vx;
+        if(b.x > W-b.w-20 || b.x < 20){ b.vx *= -1; }
+        if(b === bboxes[1]){
+          b.x = bboxes[0].x + 15;
+          b.y = bboxes[0].y + 60;
+        }
+      }
+
+      const isWeapon = b.cls !== 'PERSON';
+      if(isWeapon) weaponDetected = true;
+
+      // Box glow
+      if(isWeapon && alertFlash > 0){
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 18;
+      }
+
+      // Draw box
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = isWeapon ? 2.5 : 1.5;
+      ctx.setLineDash(isWeapon ? [] : [6,3]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+
+      // Corner markers
+      const cs = 12;
+      [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].forEach(([cx,cy],i)=>{
+        const sx = i%2===0?1:-1, sy = i<2?1:-1;
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx+sx*cs,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+sy*cs);
+        ctx.stroke();
+      });
+
+      // Label
+      const labelW = isWeapon ? 120 : 90;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y-22, labelW, 20);
+      ctx.fillStyle = '#000';
+      ctx.font = 'bold 11px "Space Mono", monospace';
+      ctx.fillText(`${isWeapon?'⚠ ':''}${b.cls}  ${b.conf}%`, b.x+5, b.y-7);
+    });
+
+    // ── Alert flash overlay ──
+    if(alertFlash > 0){
+      ctx.fillStyle = `rgba(255,17,51,${alertFlash*0.06})`;
+      ctx.fillRect(0,0,W,H);
+      alertFlash -= 0.04;
+    }
+
+    // ── Corner HUD markers ──
+    ctx.strokeStyle = '#00AAFF66';
+    ctx.lineWidth = 1.5;
+    const corners = [[0,0,1,1],[W,0,-1,1],[0,H,1,-1],[W,H,-1,-1]];
+    corners.forEach(([cx,cy,sx,sy])=>{
+      ctx.beginPath();
+      ctx.moveTo(cx+sx*20,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+sy*20);
+      ctx.stroke();
+    });
+
+    // ── Top-left status overlay ──
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(8,8,180,24);
+    ctx.fillStyle = '#00FF66';
+    ctx.font = '10px "Space Mono", monospace';
+    ctx.fillText(`● DEMO  ${demoFps} FPS  LIVE`, 14, 24);
+
+    // ── Top-right info ──
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(W-130,8,122,24);
+    ctx.fillStyle = '#505078';
+    ctx.font = '9px "Space Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('COCO-SSD · DEMO MODE', W-10, 24);
+    ctx.textAlign = 'left';
+
+    tick++;
+    frameCount++;
+
+    // FPS calc
+    const now = Date.now();
+    if(now - lastFpsTime >= 1000){
+      demoFps = frameCount;
+      frameCount = 0;
+      lastFpsTime = now;
+      document.getElementById('sFps').textContent = demoFps;
+    }
+
+    requestAnimationFrame(drawScene);
+  }
+
+  // Fire a fake detection every ~3 seconds
+  let demoAlertTimer = 0;
+  const DEMO_CLASSES = ['KNIFE','KNIFE','GUN (simulated)','KNIFE'];
+  let dci = 0;
+
+  setInterval(()=>{
+    demoAlertTimer++;
+    const cls = DEMO_CLASSES[dci % DEMO_CLASSES.length];
+    dci++;
+    const conf = 78 + Math.floor(Math.random()*21);
+    alertCount++;
+    alertFlash = 1;
+
+    // Show alert banner
+    const banner = document.getElementById('alertBanner');
+    banner.textContent = `⚠ ${cls} DETECTED — ${conf}%`;
+    banner.style.display = 'block';
+    setTimeout(()=>{ banner.style.display='none'; }, 2500);
+
+    // Update stats
+    document.getElementById('sAlerts').textContent = alertCount;
+    document.getElementById('sObjects').textContent = 2;
+    document.getElementById('sPeople').textContent  = 1;
+    objCount++;
+
+    // Log event
+    const now = new Date();
+    const timeStr = now.toTimeString().slice(0,8);
+    
+    // Add event to log
+    alertCount = alertCount; 
+    sAlerts.textContent=alertCount;
+    const ev={ cls:cls, conf:conf, time:timeStr };
+    logEvents.unshift(ev);
+    if(logEvents.length>50) logEvents.pop();
+    renderLog();
+
+  }, 3000);
+
+  // Start drawing immediately
+  requestAnimationFrame(drawScene);
+}
+</script>
+</body>
+</html>

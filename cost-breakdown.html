@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel AI — Project Cost Breakdown</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>* { margin:0; padding:0; box-sizing:border-box; } body { background:#03030A; }</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+import { useState } from "react";
+
+const PKR = 285; // 1 USD = ~285 PKR (approximate)
+
+const phases = [
+  {
+    id: "p1",
+    label: "Phase 1",
+    subtitle: "Current Phase — Core System",
+    color: "#00FF66",
+    dark: "#003318",
+    items: [
+      {
+        category: "🧠 Edge Computing",
+        rows: [
+          { item: "NVIDIA Jetson Nano 4GB Developer Kit", spec: "Main processing unit, GPU inference", usd: 130, local: "Available at Hafeez Centre Lahore", note: "" },
+        ],
+      },
+      {
+        category: "📷 Cameras",
+        rows: [
+          { item: "FLIR Lepton 3.5 Thermal Camera Module", spec: "160×120, 57° FOV, NETD<50mK", usd: 175, local: "Import from GroupGets / Digikey", note: "Main concealed detection sensor" },
+          { item: "PureThermal 2 Breakout Board", spec: "USB interface for FLIR Lepton", usd: 45, local: "Import with Lepton", note: "Required to connect Lepton to Jetson" },
+          { item: "Logitech C270 USB Webcam (RGB)", spec: "1080p, 30fps, wide angle", usd: 35, local: "Available locally (PKR ~8,000–10,000)", note: "" },
+        ],
+      },
+      {
+        category: "💾 Storage & Power",
+        rows: [
+          { item: "SanDisk 64GB MicroSD Card (A2 class)", spec: "Fast read/write for logs & OS", usd: 12, local: "Available at any electronics shop", note: "" },
+          { item: "5V 4A Power Supply (Jetson Nano)", spec: "Official power adapter", usd: 15, local: "Available locally ~PKR 3,500", note: "" },
+          { item: "Powered USB Hub (4-port)", spec: "For webcam + thermal + peripherals", usd: 10, local: "Available locally ~PKR 2,500", note: "" },
+        ],
+      },
+      {
+        category: "🔔 Alert Hardware",
+        rows: [
+          { item: "Active Buzzer Module (5V)", spec: "Auditory alert on detection", usd: 4, local: "Arduino shop / online ~PKR 300", note: "" },
+          { item: "Red LED Strip (30cm)", spec: "Visual alert indicator", usd: 5, local: "Any electronics market ~PKR 500", note: "" },
+          { item: "Jumper Wires + Breadboard Kit", spec: "GPIO connections", usd: 6, local: "~PKR 800–1,200", note: "" },
+        ],
+      },
+      {
+        category: "📦 Enclosure & Mounting",
+        rows: [
+          { item: "Project Enclosure Box (ABS plastic)", spec: "Houses all electronics safely", usd: 18, local: "Akbar Chowk, Lahore ~PKR 3,500", note: "" },
+          { item: "Camera Mount / Mini Tripod", spec: "Positions cameras at correct angle", usd: 15, local: "Anarkali or online ~PKR 2,500", note: "" },
+          { item: "HDMI Cable (1.5m)", spec: "For display output", usd: 5, local: "Available everywhere", note: "" },
+        ],
+      },
+      {
+        category: "💻 Software",
+        rows: [
+          { item: "Ubuntu 20.04 LTS (Jetson)", spec: "Operating system", usd: 0, local: "FREE", note: "" },
+          { item: "YOLOv8 (Ultralytics)", spec: "Object detection model", usd: 0, local: "FREE (open source)", note: "" },
+          { item: "Python, OpenCV, PyTorch, TensorRT", spec: "ML & vision libraries", usd: 0, local: "FREE", note: "" },
+          { item: "Web Dashboard (Sentinel AI)", spec: "React web application", usd: 0, local: "FREE (built in this FYP)", note: "" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "p2",
+    label: "Phase 2",
+    subtitle: "Additional Upgrades",
+    color: "#00AAFF",
+    dark: "#001833",
+    items: [
+      {
+        category: "🌡 Thermal Camera Upgrade",
+        rows: [
+          { item: "Option A: TOPDON TC001 (Recommended for budget)", spec: "256×192, USB-C, smartphone/PC", usd: 260, local: "Import ~PKR 74,000", note: "4× better range than Lepton (10m+)" },
+          { item: "Option B: FLIR Boson 320 (Professional grade)", spec: "320×256, 50°FOV, NETD<60mK", usd: 1800, local: "Import ~PKR 513,000", note: "12m+ range, best quality — expensive" },
+        ],
+      },
+      {
+        category: "📱 SMS / Alert Upgrade",
+        rows: [
+          { item: "SIM800L GSM Module", spec: "Send SMS alerts on detection", usd: 10, local: "Available locally ~PKR 1,200", note: "" },
+          { item: "GSM Antenna (SMA)", spec: "For better signal", usd: 4, local: "~PKR 600", note: "" },
+          { item: "SIM Card (any operator)", spec: "Jazz / Ufone / Telenor", usd: 1, local: "~PKR 200", note: "" },
+        ],
+      },
+      {
+        category: "💾 Storage Upgrade",
+        rows: [
+          { item: "256GB SSD (USB 3.0 external)", spec: "Long-term detection log storage", usd: 30, local: "~PKR 8,500", note: "" },
+        ],
+      },
+      {
+        category: "🏗 Enclosure Upgrade",
+        rows: [
+          { item: "IP65 Weatherproof Housing", spec: "For outdoor/corridor deployment", usd: 45, local: "Import or custom made ~PKR 10,000", note: "" },
+          { item: "Professional Wall Bracket", spec: "Adjustable CCTV-style mount", usd: 20, local: "CCTV shop ~PKR 3,500", note: "" },
+        ],
+      },
+    ],
+  },
+];
+
+function fmt(usd) { return usd === 0 ? "FREE" : `$${usd}`; }
+function pkr(usd) { return usd === 0 ? "—" : `PKR ${(usd * PKR).toLocaleString()}`; }
+
+export default function CostBreakdown() {
+  const [activePhase, setActivePhase] = useState("both");
+  const [showOption, setShowOption] = useState("A"); // for Phase 2 thermal
+
+  // Totals
+  const p1Total = phases[0].items.flatMap(c => c.rows).reduce((s, r) => s + r.usd, 0);
+
+  const p2RowsA = phases[1].items.flatMap(c =>
+    c.rows.filter(r => !r.item.includes("Option B"))
+  );
+  const p2TotalA = p2RowsA.reduce((s, r) => s + r.usd, 0);
+
+  const p2RowsB = phases[1].items.flatMap(c =>
+    c.rows.filter(r => !r.item.includes("Option A"))
+  );
+  const p2TotalB = p2RowsB.reduce((s, r) => s + r.usd, 0);
+
+  const grandA = p1Total + p2TotalA;
+  const grandB = p1Total + p2TotalB;
+
+  const T = {
+    bg:"#03030A", s1:"#07070F", s2:"#0B0B18", s3:"#0F0F1E",
+    border:"#181828", text:"#C4C4E0", dim:"#505070",
+  };
+
+  return (
+    <div style={{ background:T.bg, minHeight:"100vh", fontFamily:"'Segoe UI',sans-serif",
+      color:T.text, padding:"0 0 40px" }}>
+      <style>{`
+        * { box-sizing:border-box; margin:0; padding:0; }
+        ::-webkit-scrollbar { width:5px; }
+        ::-webkit-scrollbar-track { background:#07070F; }
+        ::-webkit-scrollbar-thumb { background:#181828; border-radius:3px; }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+      `}</style>
+
+      {/* Header */}
+      <div style={{ background:T.s1, borderBottom:`1px solid ${T.border}`,
+        padding:"20px 24px", textAlign:"center" }}>
+        <div style={{ fontFamily:"monospace", fontWeight:900, fontSize:22,
+          color:"#00FF66", letterSpacing:3, marginBottom:4 }}>
+          ⬡ SENTINEL·AI
+        </div>
+        <div style={{ fontSize:18, fontWeight:700, color:T.text, marginBottom:4 }}>
+          Complete Project Cost Breakdown
+        </div>
+        <div style={{ fontSize:13, color:T.dim }}>
+          Phase 1 (Current) + Phase 2 (Upgrades) · USD &amp; PKR · University of Lahore FYP
+        </div>
+      </div>
+
+      {/* Summary cards */}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",
+        gap:12, padding:"16px 24px" }}>
+        {[
+          { label:"Phase 1 Total", usd:p1Total, color:"#00FF66", sub:"Core system ready" },
+          { label:"Phase 2 (Budget Option A)", usd:p2TotalA, color:"#00AAFF", sub:"TOPDON TC001 thermal" },
+          { label:"Phase 2 (Professional B)", usd:p2TotalB, color:"#FF8800", sub:"FLIR Boson 320" },
+          { label:"Grand Total (P1 + P2-A)", usd:grandA, color:"#9955FF", sub:"Recommended path" },
+        ].map(s => (
+          <div key={s.label} style={{ background:T.s2, border:`1px solid ${s.color}30`,
+            borderRadius:10, padding:"14px 16px", borderTop:`3px solid ${s.color}` }}>
+            <div style={{ fontSize:11, color:T.dim, fontWeight:600,
+              textTransform:"uppercase", letterSpacing:1, marginBottom:6 }}>{s.label}</div>
+            <div style={{ fontFamily:"monospace", fontWeight:900, fontSize:24, color:s.color }}>
+              ${s.usd.toLocaleString()}
+            </div>
+            <div style={{ fontFamily:"monospace", fontSize:12, color:T.dim, marginTop:3 }}>
+              ≈ PKR {(s.usd * PKR).toLocaleString()}
+            </div>
+            <div style={{ fontSize:11, color:s.color, marginTop:6,
+              background:`${s.color}12`, padding:"3px 8px", borderRadius:4,
+              display:"inline-block" }}>{s.sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Phase 2 option toggle */}
+      <div style={{ padding:"0 24px 12px", display:"flex", alignItems:"center", gap:10 }}>
+        <span style={{ fontSize:12, color:T.dim }}>Phase 2 Thermal Camera:</span>
+        {["A","B"].map(o => (
+          <button key={o} onClick={() => setShowOption(o)} style={{
+            padding:"5px 14px", borderRadius:6, cursor:"pointer", fontSize:11,
+            fontWeight:700, letterSpacing:0.5,
+            background: showOption===o ? (o==="A"?"#00AAFF22":"#FF880022") : T.s2,
+            border: `1px solid ${showOption===o?(o==="A"?"#00AAFF":"#FF8800"):T.border}`,
+            color: showOption===o ? (o==="A"?"#00AAFF":"#FF8800") : T.dim,
+          }}>
+            Option {o}: {o==="A" ? "TOPDON TC001 ($260) — Budget" : "FLIR Boson 320 ($1800) — Pro"}
+          </button>
+        ))}
+      </div>
+
+      {/* Detail tables */}
+      {phases.map(ph => (
+        <div key={ph.id} style={{ padding:"0 24px 20px",
+          animation:"fadeIn .4s ease" }}>
+          <div style={{ display:"flex", alignItems:"center", gap:12,
+            marginBottom:14, paddingBottom:10,
+            borderBottom:`2px solid ${ph.color}44` }}>
+            <div style={{ width:6, height:28, background:ph.color, borderRadius:3 }}/>
+            <div>
+              <div style={{ fontFamily:"monospace", fontWeight:800, fontSize:16,
+                color:ph.color, letterSpacing:1 }}>{ph.label}</div>
+              <div style={{ fontSize:12, color:T.dim }}>{ph.subtitle}</div>
+            </div>
+          </div>
+
+          {ph.items.map(cat => {
+            const rows = ph.id === "p2"
+              ? cat.rows.filter(r =>
+                  !r.item.includes("Option") ||
+                  r.item.includes(`Option ${showOption}`)
+                )
+              : cat.rows;
+
+            if (rows.length === 0) return null;
+
+            return (
+              <div key={cat.category} style={{ marginBottom:14 }}>
+                <div style={{ fontSize:12, fontWeight:700, color:ph.color,
+                  padding:"6px 12px", background:`${ph.color}10`,
+                  borderRadius:6, marginBottom:6, display:"inline-block",
+                  letterSpacing:0.5 }}>{cat.category}</div>
+
+                <div style={{ background:T.s2, border:`1px solid ${T.border}`,
+                  borderRadius:8, overflow:"hidden" }}>
+                  {/* Table header */}
+                  <div style={{ display:"grid",
+                    gridTemplateColumns:"3fr 2fr 70px 100px",
+                    padding:"8px 14px", background:T.s3,
+                    borderBottom:`1px solid ${T.border}` }}>
+                    {["Component", "Specs / Where to Buy", "USD", "PKR"].map(h => (
+                      <div key={h} style={{ fontSize:10, fontWeight:700,
+                        color:T.dim, textTransform:"uppercase",
+                        letterSpacing:1 }}>{h}</div>
+                    ))}
+                  </div>
+
+                  {rows.map((r, i) => (
+                    <div key={i} style={{ display:"grid",
+                      gridTemplateColumns:"3fr 2fr 70px 100px",
+                      padding:"10px 14px",
+                      background:i%2===0?"transparent":`${T.s3}66`,
+                      borderBottom:i<rows.length-1?`1px solid ${T.border}`:"none",
+                      alignItems:"center", gap:8 }}>
+                      <div>
+                        <div style={{ fontSize:13, fontWeight:600, color:T.text,
+                          marginBottom:r.note?3:0 }}>{r.item}</div>
+                        {r.note && (
+                          <div style={{ fontSize:10, color:ph.color,
+                            background:`${ph.color}12`, padding:"1px 6px",
+                            borderRadius:3, display:"inline-block" }}>
+                            ★ {r.note}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ fontSize:11, color:T.dim }}>{r.local}</div>
+                      <div style={{ fontFamily:"monospace", fontWeight:700,
+                        fontSize:13, color:r.usd===0?"#505070":ph.color }}>
+                        {fmt(r.usd)}
+                      </div>
+                      <div style={{ fontFamily:"monospace", fontSize:11,
+                        color:T.dim }}>{pkr(r.usd)}</div>
+                    </div>
+                  ))}
+
+                  {/* Category subtotal */}
+                  <div style={{ display:"flex", justifyContent:"flex-end",
+                    padding:"7px 14px", background:`${ph.color}08`,
+                    borderTop:`1px solid ${ph.color}30` }}>
+                    <span style={{ fontSize:11, color:ph.color, fontWeight:700,
+                      fontFamily:"monospace" }}>
+                      Subtotal: ${rows.reduce((s,r)=>s+r.usd,0)} &nbsp;|&nbsp;
+                      PKR {(rows.reduce((s,r)=>s+r.usd,0)*PKR).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+
+      {/* Grand Total */}
+      <div style={{ margin:"0 24px", background:`${T.s2}`,
+        border:"1px solid #9955FF44", borderRadius:10,
+        overflow:"hidden" }}>
+        <div style={{ background:"#9955FF22", padding:"14px 20px",
+          borderBottom:"1px solid #9955FF44", textAlign:"center" }}>
+          <div style={{ fontWeight:800, fontSize:16, color:"#9955FF",
+            fontFamily:"monospace", letterSpacing:1 }}>
+            GRAND TOTAL SUMMARY
+          </div>
+        </div>
+        {[
+          { label:"Phase 1 Only (Current system demo)", usd:p1Total, c:"#00FF66" },
+          { label:`Phase 1 + Phase 2-A (TOPDON — Recommended)`, usd:grandA, c:"#00AAFF" },
+          { label:`Phase 1 + Phase 2-B (FLIR Boson — Professional)`, usd:grandB, c:"#FF8800" },
+        ].map((row, i) => (
+          <div key={i} style={{ display:"flex", alignItems:"center",
+            justifyContent:"space-between", padding:"14px 20px",
+            borderBottom:i<2?"1px solid "+T.border:"none",
+            background:i===1?`${row.c}08`:"transparent" }}>
+            <div>
+              <span style={{ fontSize:13, color:T.text, fontWeight:600 }}>{row.label}</span>
+              {i===1 && <span style={{ marginLeft:10, fontSize:10, background:`${row.c}20`,
+                color:row.c, padding:"2px 8px", borderRadius:10,
+                fontWeight:700 }}>✓ RECOMMENDED FOR FYP</span>}
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontFamily:"monospace", fontWeight:900,
+                fontSize:20, color:row.c }}>${row.usd.toLocaleString()}</div>
+              <div style={{ fontFamily:"monospace", fontSize:12, color:T.dim }}>
+                ≈ PKR {(row.usd*PKR).toLocaleString()}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Notes */}
+      <div style={{ margin:"16px 24px 0", display:"grid",
+        gridTemplateColumns:"1fr 1fr", gap:12 }}>
+        <div style={{ background:T.s2, border:"1px solid #00FF6633",
+          borderRadius:10, padding:"14px 16px" }}>
+          <div style={{ fontSize:12, fontWeight:700, color:"#00FF66",
+            marginBottom:8, letterSpacing:0.5 }}>📍 Where to Buy in Pakistan</div>
+          {[
+            "Jetson Nano: Hafeez Centre Lahore / Shamsabad Electronics",
+            "Webcam, SD Card, USB Hub: Hafeez Centre or Daraz.pk",
+            "Breadboard, Buzzer, Jumper wires: Akbar Chowk / Urdu Bazar",
+            "Enclosure box: Shamsabad Market Lahore",
+            "FLIR Lepton + Boson: Must import (Digikey / Mouser / GroupGets)",
+            "TOPDON TC001: Can import via Daraz international or Amazon",
+          ].map((t,i) => (
+            <div key={i} style={{ fontSize:11, color:T.dim, marginBottom:5,
+              paddingLeft:10, borderLeft:"2px solid #00FF6644" }}>
+              {t}
+            </div>
+          ))}
+        </div>
+        <div style={{ background:T.s2, border:"1px solid #FF880033",
+          borderRadius:10, padding:"14px 16px" }}>
+          <div style={{ fontSize:12, fontWeight:700, color:"#FF8800",
+            marginBottom:8, letterSpacing:0.5 }}>⚠ Important Notes</div>
+          {[
+            "PKR conversion: 1 USD ≈ 285 PKR (varies daily)",
+            "Import duty on electronics: ~20–30% extra on imported items",
+            "Shipping from USA/Europe: $15–40 depending on weight",
+            "All software (YOLOv8, Python, OpenCV) is 100% FREE",
+            "Jetson Nano availability in Pakistan can vary — order early",
+            "FLIR Lepton: GroupGets.com is best source (ships worldwide)",
+          ].map((t,i) => (
+            <div key={i} style={{ fontSize:11, color:T.dim, marginBottom:5,
+              paddingLeft:10, borderLeft:"2px solid #FF880044" }}>
+              {t}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(CostBreakdown));
+</script>
+</body>
+</html>

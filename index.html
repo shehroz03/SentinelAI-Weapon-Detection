@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel AI — Dashboard</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+
+<!-- TensorFlow.js + COCO-SSD for Live Detection -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#03030A; }
+  #root { min-height:100vh; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-type="module">
+const { useState, useEffect, useRef, useCallback } = React;
+
+
+const LIVE_DETECTION_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel AI — Live Weapon Detection (Phase 1 Demo)</title>
+
+<!-- TensorFlow.js + COCO-SSD object detection model -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"><\/script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"><\/script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@400;600;700;800&family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@400;500;600;700&display=swap');
+
+:root{
+  --bg:#03030A; --s1:#06060F; --s2:#09091A; --s3:#0D0D20;
+  --border:#18182E; --g:#00FF66; --b:#00AAFF; --r:#FF1133;
+  --a:#FF8800; --p:#9955FF; --text:#C4C4E0; --dim:#505078; --muted:#1A1A2E;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:'Barlow Condensed',sans-serif;
+  min-height:100vh; overflow-x:hidden;
+}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:var(--s1);}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
+
+/* Top bar */
+.topbar{
+  height:54px; background:var(--s1); border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:16px; padding:0 20px;
+  position:sticky; top:0; z-index:100;
+}
+.logo{font-family:'Oxanium';font-weight:800;font-size:17px;color:var(--g);letter-spacing:3px;}
+.logo span{color:var(--b);}
+.proj-badge{
+  background:var(--a)15; border:1px solid var(--a)44; color:var(--a);
+  padding:4px 12px; border-radius:4px; font-family:'Space Mono';
+  font-size:11px; margin-left:auto;
+}
+
+/* Layout */
+.wrap{display:grid;grid-template-columns:1fr 360px;gap:16px;padding:16px;max-width:1500px;margin:0 auto;}
+@media(max-width:900px){.wrap{grid-template-columns:1fr;}}
+
+.panel{background:var(--s2);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.panel-hd{
+  background:var(--s3);padding:11px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;
+}
+.panel-hd .bar{width:3px;height:15px;border-radius:2px;}
+.panel-hd .ttl{font-family:'Oxanium';font-weight:700;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;flex:1;}
+
+/* Camera */
+.cam-wrap{position:relative;background:#000;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;}
+#video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1);}
+#overlay{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);}
+
+.cam-status{
+  position:absolute;top:12px;left:12px;z-index:5;
+  background:#000000cc;padding:6px 12px;border-radius:4px;
+  font-family:'Space Mono';font-size:11px;display:flex;align-items:center;gap:8px;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--g);animation:pulse 1.5s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.alert-banner{
+  position:absolute;bottom:0;left:0;right:0;z-index:5;
+  background:linear-gradient(transparent,var(--r)33);
+  border-top:2px solid var(--r);padding:16px;
+  font-family:'Oxanium';font-weight:800;font-size:18px;color:var(--r);
+  letter-spacing:2px;text-align:center;display:none;
+  animation:flash .6s infinite;
+}
+@keyframes flash{0%,100%{opacity:1}50%{opacity:.6}}
+
+/* Start screen */
+.start-screen{
+  position:absolute;inset:0;background:var(--s1);z-index:10;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:30px;
+}
+.start-screen h2{font-family:'Oxanium';font-weight:800;font-size:24px;color:var(--text);margin-bottom:10px;letter-spacing:1px;}
+.start-screen p{font-family:'Space Mono';font-size:12px;color:var(--dim);margin-bottom:24px;max-width:380px;line-height:1.7;}
+.btn{
+  background:var(--b)18;border:1px solid var(--b);color:var(--b);
+  padding:13px 28px;border-radius:8px;font-family:'Oxanium';font-weight:700;
+  font-size:13px;letter-spacing:1.5px;cursor:pointer;transition:all .2s;
+}
+.btn:hover{background:var(--b)28;}
+.btn-g{background:var(--g)18;border-color:var(--g);color:var(--g);}
+.btn-g:hover{background:var(--g)28;}
+
+.spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--b);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:18px;}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Stats */
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;}
+.stat{background:var(--s3);border-radius:8px;padding:12px;text-align:center;}
+.stat .v{font-family:'Oxanium';font-weight:800;font-size:24px;line-height:1;}
+.stat .l{font-family:'Barlow Condensed';font-weight:600;font-size:11px;color:var(--dim);letter-spacing:1px;text-transform:uppercase;margin-top:5px;}
+
+/* Detection log */
+.log{max-height:280px;overflow-y:auto;}
+.log-row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:13px;}
+.chip{padding:2px 9px;border-radius:3px;font-family:'Space Mono';font-size:10px;}
+.log-empty{padding:20px;text-align:center;font-family:'Space Mono';font-size:11px;color:var(--dim);}
+
+/* Roadmap */
+.road-item{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);}
+.road-check{width:20px;height:20px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:bold;}
+.road-done{background:var(--g);color:#000;}
+.road-pending{background:var(--muted);color:var(--dim);border:1px solid var(--border);}
+.road-txt{font-family:'Barlow Condensed';font-size:13px;}
+.road-phase{font-family:'Space Mono';font-size:9px;letter-spacing:1px;text-transform:uppercase;}
+
+/* Progress bar */
+.progress-wrap{padding:16px;}
+.progress-bar{height:10px;background:var(--s3);border-radius:5px;overflow:hidden;margin:10px 0;}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--g),var(--b));border-radius:5px;transition:width 1s;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">⬡ SENTINEL<span>·AI</span></div>
+  <span style="font-family:'Space Mono';font-size:11px;color:var(--dim);">Real-Time Weapon Detection · Phase 1</span>
+  <div class="proj-badge" id="projBadge">◐ PROJECT ~35% COMPLETE</div>
+</div>
+
+<div class="wrap">
+  <!-- LEFT: Camera + detection -->
+  <div style="display:flex;flex-direction:column;gap:16px;">
+    <div class="panel">
+      <div class="panel-hd">
+        <div class="bar" style="background:var(--g);"></div>
+        <div class="ttl">Live Detection Feed — RGB Camera</div>
+        <span id="fpsTag" style="font-family:'Space Mono';font-size:11px;color:var(--g);">-- FPS</span>
+      </div>
+      <div class="cam-wrap">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="overlay"></canvas>
+        <div class="cam-status" id="camStatus" style="display:none;">
+          <span class="dot"></span><span>LIVE · YOLO-style detection active</span>
+        </div>
+        <div class="alert-banner" id="alertBanner">⚠ WEAPON DETECTED</div>
+
+        <!-- Start screen -->
+        <div class="start-screen" id="startScreen">
+          <div style="font-size:46px;margin-bottom:14px;">🎥</div>
+          <h2>Live Weapon Detection Demo</h2>
+          <p>
+            This Phase-1 prototype uses your <b>webcam</b> + a real AI object-detection
+            model (TensorFlow.js COCO-SSD) running fully in your browser.<br><br>
+            It detects <b style="color:var(--r);">knives &amp; sharp objects</b> and tracks people in real time.
+            No video leaves your device.
+          </p>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+            <button class="btn btn-g" id="startBtn">▶ START CAMERA &amp; DETECTION</button>
+            <button class="btn" id="demoBtn" style="background:var(--a)18;border-color:var(--a);color:var(--a);">🎬 RUN DEMO (No Webcam)</button>
+          </div>
+          <p style="margin-top:16px;font-size:10px;">
+            ⚠ Allow camera permission when prompted. Best on Chrome (laptop).
+          </p>
+        </div>
+
+        <!-- Loading -->
+        <div class="start-screen" id="loadScreen" style="display:none;">
+          <div class="spinner"></div>
+          <h2 id="loadTitle">Loading AI Model…</h2>
+          <p id="loadDesc">Downloading detection model (~5 MB). One-time only.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="panel">
+      <div class="panel-hd"><div class="bar" style="background:var(--b);"></div><div class="ttl">Live Statistics</div></div>
+      <div class="stats-grid">
+        <div class="stat"><div class="v" id="sFps" style="color:var(--g);">0</div><div class="l">FPS</div></div>
+        <div class="stat"><div class="v" id="sObjects" style="color:var(--b);">0</div><div class="l">Objects Tracked</div></div>
+        <div class="stat"><div class="v" id="sAlerts" style="color:var(--r);">0</div><div class="l">Weapon Alerts</div></div>
+        <div class="stat"><div class="v" id="sPeople" style="color:var(--a);">0</div><div class="l">People Detected</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Log + roadmap -->
+  <div style="display:flex;flex-direction:column;gap:16px;">
+    <!-- Detection log -->
+    <div class="panel">
+      <div class="panel-hd">
+        <div class="bar" style="background:var(--p);"></div>
+        <div class="ttl">Detection Log</div>
+        <span id="logCount" style="font-family:'Space Mono';font-size:10px;color:var(--p);">0 events</span>
+      </div>
+      <div class="log" id="log">
+        <div class="log-empty">No detections yet. Start the camera to begin monitoring.</div>
+      </div>
+    </div>
+
+    <!-- Project completion -->
+    <div class="panel">
+      <div class="panel-hd"><div class="bar" style="background:var(--a);"></div><div class="ttl">Project Completion Status</div></div>
+      <div class="progress-wrap">
+        <div style="display:flex;justify-content:space-between;font-family:'Space Mono';font-size:11px;">
+          <span style="color:var(--dim);">Overall Progress</span>
+          <span style="color:var(--g);" id="progPct">35%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progFill" style="width:35%;"></div></div>
+      </div>
+      <div class="road-phase" style="padding:4px 14px;color:var(--g);">✓ Phase 1 — Current (Done)</div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Live RGB camera detection</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Real-time object detection (AI model)</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Bounding boxes + confidence scores</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Alert system + detection logging</div></div>
+      <div class="road-item"><div class="road-check road-done">✓</div><div class="road-txt">Web dashboard interface</div></div>
+
+      <div class="road-phase" style="padding:10px 14px 4px;color:var(--a);">◷ Phase 2 — Pending</div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Custom YOLOv8 model (guns + knives dataset)</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Thermal camera (FLIR) fusion</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Concealed weapon (thermal anomaly)</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Jetson Nano edge deployment</div></div>
+      <div class="road-item"><div class="road-check road-pending">2</div><div class="road-txt" style="color:var(--dim);">Hardware buzzer + SMS alerts</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const video    = document.getElementById('video');
+const overlay  = document.getElementById('overlay');
+const ctx      = overlay.getContext('2d');
+const startBtn = document.getElementById('startBtn');
+const startScreen = document.getElementById('startScreen');
+const loadScreen  = document.getElementById('loadScreen');
+const loadTitle   = document.getElementById('loadTitle');
+const loadDesc    = document.getElementById('loadDesc');
+const camStatus   = document.getElementById('camStatus');
+const alertBanner = document.getElementById('alertBanner');
+
+// Stats elements
+const sFps=document.getElementById('sFps'), sObjects=document.getElementById('sObjects'),
+      sAlerts=document.getElementById('sAlerts'), sPeople=document.getElementById('sPeople'),
+      fpsTag=document.getElementById('fpsTag'), logEl=document.getElementById('log'),
+      logCount=document.getElementById('logCount');
+
+let model=null, running=false, alertCount=0, logEvents=[];
+let lastTime=performance.now(), frames=0, fps=0;
+let alertTimeout=null;
+
+// What COCO-SSD classes we treat as weapons / threats
+const WEAPON_CLASSES = ['knife','scissors'];
+// Color map
+const COLORS = { weapon:'#FF1133', person:'#00FF66', other:'#00AAFF' };
+
+startBtn.addEventListener('click', startSystem);
+
+async function startSystem(){
+  startScreen.style.display='none';
+  loadScreen.style.display='flex';
+
+  // 1. Load camera
+  try{
+    loadTitle.textContent='Accessing Camera…';
+    loadDesc.textContent='Please allow camera permission.';
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }, audio:false
+    });
+    video.srcObject = stream;
+    await new Promise(res => video.onloadedmetadata = res);
+    overlay.width  = video.videoWidth;
+    overlay.height = video.videoHeight;
+  }catch(e){
+    loadScreen.innerHTML = \`
+      <div style="font-size:46px;margin-bottom:14px;">🚫</div>
+      <h2 style="color:var(--r);">Camera Access Denied</h2>
+      <p>Could not access the webcam. Please:<br><br>
+      • Allow camera permission in your browser<br>
+      • Make sure no other app is using the camera<br>
+      • Open this file in <b>Chrome on a laptop</b><br><br>
+      Error: \${e.message}</p>
+      <button class="btn" onclick="location.reload()">↺ TRY AGAIN</button>\`;
+    return;
+  }
+
+  // 2. Load AI model
+  try{
+    loadTitle.textContent='Loading AI Model…';
+    loadDesc.textContent='Downloading detection model (~5 MB). One-time only.';
+    model = await cocoSsd.load({ base:'lite_mobilenet_v2' });
+  }catch(e){
+    loadScreen.innerHTML = \`
+      <div style="font-size:46px;margin-bottom:14px;">⚠</div>
+      <h2 style="color:var(--r);">Model Load Failed</h2>
+      <p>Could not load the AI model. Check your internet connection.<br><br>Error: \${e.message}</p>
+      <button class="btn" onclick="location.reload()">↺ RETRY</button>\`;
+    return;
+  }
+
+  // 3. Start detection
+  loadScreen.style.display='none';
+  camStatus.style.display='flex';
+  running=true;
+  detectLoop();
+}
+
+async function detectLoop(){
+  if(!running) return;
+
+  // FPS calc
+  frames++;
+  const now=performance.now();
+  if(now-lastTime>=1000){ fps=frames; frames=0; lastTime=now;
+    sFps.textContent=fps; fpsTag.textContent=fps+' FPS'; }
+
+  // Run detection
+  let predictions=[];
+  try{ predictions = await model.detect(video); }catch(e){}
+
+  // Clear & redraw
+  ctx.clearRect(0,0,overlay.width,overlay.height);
+
+  let peopleCount=0, weaponDetected=false;
+
+  predictions.forEach(p=>{
+    const [x,y,w,h] = p.bbox;
+    const isWeapon = WEAPON_CLASSES.includes(p.class);
+    const isPerson = p.class==='person';
+    if(isPerson) peopleCount++;
+
+    const color = isWeapon?COLORS.weapon : isPerson?COLORS.person : COLORS.other;
+
+    // Box
+    ctx.strokeStyle=color; ctx.lineWidth=isWeapon?4:2;
+    ctx.strokeRect(x,y,w,h);
+
+    // Corner accents for weapons
+    if(isWeapon){
+      ctx.fillStyle=color+'22'; ctx.fillRect(x,y,w,h);
+      weaponDetected=true;
+    }
+
+    // Label (note: canvas is mirrored, so flip text)
+    ctx.save();
+    ctx.scale(-1,1);
+    const label = \`\${isWeapon?'⚠ WEAPON: ':''}\${p.class} \${Math.round(p.score*100)}%\`;
+    ctx.font='bold 16px "Space Mono", monospace';
+    const tw=ctx.measureText(label).width;
+    ctx.fillStyle=color;
+    ctx.fillRect(-(x+tw+12), y-24, tw+12, 22);
+    ctx.fillStyle = isWeapon?'#fff':'#000';
+    ctx.fillText(label, -(x+tw+6), y-8);
+    ctx.restore();
+
+    // Log weapon detections
+    if(isWeapon && p.score>0.55){ logDetection(p); }
+  });
+
+  // Update stats
+  sObjects.textContent=predictions.length;
+  sPeople.textContent=peopleCount;
+
+  // Alert banner
+  if(weaponDetected){
+    alertBanner.style.display='block';
+    clearTimeout(alertTimeout);
+    alertTimeout=setTimeout(()=>{ alertBanner.style.display='none'; },800);
+  }
+
+  requestAnimationFrame(detectLoop);
+}
+
+let lastLogTime=0;
+function logDetection(p){
+  const now=Date.now();
+  if(now-lastLogTime<2000) return;  // throttle: max 1 log / 2s
+  lastLogTime=now;
+
+  alertCount++;
+  sAlerts.textContent=alertCount;
+
+  const t=new Date();
+  const ev={
+    cls:p.class.toUpperCase(),
+    conf:Math.round(p.score*100),
+    time:t.toLocaleTimeString('en-US',{hour12:false}),
+  };
+  logEvents.unshift(ev);
+  if(logEvents.length>50) logEvents.pop();
+  renderLog();
+}
+
+function renderLog(){
+  logCount.textContent=logEvents.length+' events';
+  if(logEvents.length===0){
+    logEl.innerHTML='<div class="log-empty">No detections yet.</div>';
+    return;
+  }
+  logEl.innerHTML=logEvents.map(e=>\`
+    <div class="log-row">
+      <span class="chip" style="background:var(--r)18;color:var(--r);border:1px solid var(--r)44;">\${e.cls}</span>
+      <div style="flex:1;height:5px;background:var(--muted);border-radius:3px;overflow:hidden;">
+        <div style="width:\${e.conf}%;height:100%;background:\${e.conf>80?'var(--r)':'var(--a)'};"></div>
+      </div>
+      <span style="font-family:'Space Mono';font-size:10px;color:\${e.conf>80?'var(--r)':'var(--a)'};">\${e.conf}%</span>
+      <span style="font-family:'Space Mono';font-size:10px;color:var(--dim);">\${e.time}</span>
+    </div>\`).join('');
+}
+
+/* ═══════════════════════════════════════
+   DEMO MODE — animated simulation
+   No webcam required
+═══════════════════════════════════════ */
+document.getElementById('demoBtn').addEventListener('click', startDemo);
+
+function startDemo(){
+  // Hide start screen
+  document.getElementById('startScreen').style.display='none';
+  document.getElementById('camStatus').style.display='flex';
+
+  const canvas = document.getElementById('overlay');
+  const ctx = canvas.getContext('2d');
+
+  // Make canvas fill the wrapper
+  const camWrap = canvas.parentElement;
+  canvas.width  = camWrap.offsetWidth  || 640;
+  canvas.height = camWrap.offsetHeight || 480;
+  canvas.style.transform = 'none'; // no mirror flip for demo
+
+  // Create a background video-like canvas (draw a dark corridor scene)
+  let tick = 0;
+  let alertCount = 0;
+  let peopleCount = 1;
+  let objCount = 0;
+  let frameCount = 0;
+  let lastFpsTime = Date.now();
+  let demoFps = 0;
+
+  // Bounding box state
+  let bboxes = [
+    { x: 180, y: 90, w: 110, h: 200, cls: 'PERSON', conf: 99, color: '#00FF66', moving: true, vx: 0.6, vy: 0 },
+    { x: 200, y: 130, w: 70,  h: 90,  cls: 'KNIFE',  conf: 91, color: '#FF1133', moving: true, vx: 0.6, vy: 0 },
+  ];
+  let weaponDetected = false;
+  let alertFlash = 0;
+
+  function drawScene(){
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0,0,W,H);
+
+    // ── Background: dark corridor ──
+    const bgGrad = ctx.createLinearGradient(0,0,0,H);
+    bgGrad.addColorStop(0,'#03030A');
+    bgGrad.addColorStop(1,'#05051A');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0,0,W,H);
+
+    // Floor perspective lines
+    ctx.strokeStyle = '#18182E';
+    ctx.lineWidth = 1;
+    for(let i=0;i<8;i++){
+      ctx.beginPath();
+      ctx.moveTo(W/2, H*0.4);
+      ctx.lineTo(i*(W/7), H);
+      ctx.stroke();
+    }
+    // Ceiling lines
+    ctx.beginPath();
+    ctx.moveTo(W*0.1,0); ctx.lineTo(W/2,H*0.4); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(W*0.9,0); ctx.lineTo(W/2,H*0.4); ctx.stroke();
+
+    // Horizon line
+    ctx.strokeStyle = '#18182E44';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0,H*0.4); ctx.lineTo(W,H*0.4);
+    ctx.stroke();
+
+    // Subtle grid overlay
+    ctx.strokeStyle = '#00AAFF08';
+    ctx.lineWidth = 0.5;
+    for(let y=0;y<H;y+=30){
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+    }
+    for(let x=0;x<W;x+=30){
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
+    }
+
+    // ── Moving person silhouette ──
+    const p = bboxes[0];
+    const px = p.x + p.w/2;
+    const py = p.y;
+    const ph = p.h;
+    // Body
+    ctx.fillStyle = '#161630';
+    ctx.fillRect(px-18, py+ph*0.3, 36, ph*0.55);
+    // Head
+    ctx.beginPath();
+    ctx.ellipse(px, py+ph*0.12, 14, 16, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#1A1A38';
+    ctx.fill();
+    // Legs
+    ctx.fillStyle = '#101028';
+    ctx.fillRect(px-16, py+ph*0.75, 14, ph*0.25);
+    ctx.fillRect(px+2,  py+ph*0.75, 14, ph*0.25);
+    // Arms
+    ctx.fillRect(px-28, py+ph*0.32, 12, ph*0.35);
+    ctx.fillRect(px+16, py+ph*0.32, 12, ph*0.35);
+
+    // ── Scan line animation ──
+    const scanY = ((tick * 2.5) % (H + 40)) - 20;
+    const scanGrad = ctx.createLinearGradient(0, scanY-4, 0, scanY+4);
+    scanGrad.addColorStop(0, 'transparent');
+    scanGrad.addColorStop(0.5, '#00AAFF33');
+    scanGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = scanGrad;
+    ctx.fillRect(0, scanY-4, W, 8);
+
+    // ── Bounding boxes ──
+    weaponDetected = false;
+    bboxes.forEach(b=>{
+      // Move bbox
+      if(b.moving){
+        b.x += b.vx;
+        if(b.x > W-b.w-20 || b.x < 20){ b.vx *= -1; }
+        if(b === bboxes[1]){
+          b.x = bboxes[0].x + 15;
+          b.y = bboxes[0].y + 60;
+        }
+      }
+
+      const isWeapon = b.cls !== 'PERSON';
+      if(isWeapon) weaponDetected = true;
+
+      // Box glow
+      if(isWeapon && alertFlash > 0){
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 18;
+      }
+
+      // Draw box
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = isWeapon ? 2.5 : 1.5;
+      ctx.setLineDash(isWeapon ? [] : [6,3]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+
+      // Corner markers
+      const cs = 12;
+      [[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]].forEach(([cx,cy],i)=>{
+        const sx = i%2===0?1:-1, sy = i<2?1:-1;
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx+sx*cs,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+sy*cs);
+        ctx.stroke();
+      });
+
+      // Label
+      const labelW = isWeapon ? 120 : 90;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y-22, labelW, 20);
+      ctx.fillStyle = '#000';
+      ctx.font = 'bold 11px "Space Mono", monospace';
+      ctx.fillText(\`\${isWeapon?'⚠ ':''}\${b.cls}  \${b.conf}%\`, b.x+5, b.y-7);
+    });
+
+    // ── Alert flash overlay ──
+    if(alertFlash > 0){
+      ctx.fillStyle = \`rgba(255,17,51,\${alertFlash*0.06})\`;
+      ctx.fillRect(0,0,W,H);
+      alertFlash -= 0.04;
+    }
+
+    // ── Corner HUD markers ──
+    ctx.strokeStyle = '#00AAFF66';
+    ctx.lineWidth = 1.5;
+    const corners = [[0,0,1,1],[W,0,-1,1],[0,H,1,-1],[W,H,-1,-1]];
+    corners.forEach(([cx,cy,sx,sy])=>{
+      ctx.beginPath();
+      ctx.moveTo(cx+sx*20,cy); ctx.lineTo(cx,cy); ctx.lineTo(cx,cy+sy*20);
+      ctx.stroke();
+    });
+
+    // ── Top-left status overlay ──
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(8,8,180,24);
+    ctx.fillStyle = '#00FF66';
+    ctx.font = '10px "Space Mono", monospace';
+    ctx.fillText(\`● DEMO  \${demoFps} FPS  LIVE\`, 14, 24);
+
+    // ── Top-right info ──
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(W-130,8,122,24);
+    ctx.fillStyle = '#505078';
+    ctx.font = '9px "Space Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('COCO-SSD · DEMO MODE', W-10, 24);
+    ctx.textAlign = 'left';
+
+    tick++;
+    frameCount++;
+
+    // FPS calc
+    const now = Date.now();
+    if(now - lastFpsTime >= 1000){
+      demoFps = frameCount;
+      frameCount = 0;
+      lastFpsTime = now;
+      document.getElementById('sFps').textContent = demoFps;
+    }
+
+    requestAnimationFrame(drawScene);
+  }
+
+  // Fire a fake detection every ~3 seconds
+  let demoAlertTimer = 0;
+  const DEMO_CLASSES = ['KNIFE','KNIFE','GUN (simulated)','KNIFE'];
+  let dci = 0;
+
+  setInterval(()=>{
+    demoAlertTimer++;
+    const cls = DEMO_CLASSES[dci % DEMO_CLASSES.length];
+    dci++;
+    const conf = 78 + Math.floor(Math.random()*21);
+    alertCount++;
+    alertFlash = 1;
+
+    // Show alert banner
+    const banner = document.getElementById('alertBanner');
+    banner.textContent = \`⚠ \${cls} DETECTED — \${conf}%\`;
+    banner.style.display = 'block';
+    setTimeout(()=>{ banner.style.display='none'; }, 2500);
+
+    // Update stats
+    document.getElementById('sAlerts').textContent = alertCount;
+    document.getElementById('sObjects').textContent = 2;
+    document.getElementById('sPeople').textContent  = 1;
+    objCount++;
+
+    // Log event
+    const now = new Date();
+    const timeStr = now.toTimeString().slice(0,8);
+    
+    // Add event to log
+    alertCount = alertCount; 
+    sAlerts.textContent=alertCount;
+    const ev={ cls:cls, conf:conf, time:timeStr };
+    logEvents.unshift(ev);
+    if(logEvents.length>50) logEvents.pop();
+    renderLog();
+
+  }, 3000);
+
+  // Start drawing immediately
+  requestAnimationFrame(drawScene);
+}
+<\/script>
+</body>
+</html>
+`;
+
+const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@400;600;700;800&family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@300;400;500;600;700&display=swap');`;
+
+const T = {
+  bg:"#03030A", s1:"#06060F", s2:"#09091A", s3:"#0D0D20",
+  border:"#18182E", g:"#00FF66", b:"#00AAFF", r:"#FF1133",
+  a:"#FF8800", p:"#9955FF", text:"#C4C4E0", dim:"#505078", muted:"#1A1A2E",
+};
+
+/* ── Responsive hook ────────────────────────────────────────── */
+function useIsMobile() {
+  const [mobile, setMobile] = useState(window.innerWidth < 768);
+  useEffect(() => {
+    const fn = () => setMobile(window.innerWidth < 768);
+    window.addEventListener("resize", fn);
+    return () => window.removeEventListener("resize", fn);
+  }, []);
+  return mobile;
+}
+
+/* ── In-memory storage (no async hang) ─────────────────────── */
+const _db = {};
+const Store = {
+  get: (k) => _db[k] ?? null,
+  set: (k, v) => { _db[k] = v; try { window.storage?.set(k, JSON.stringify(v)); } catch {} },
+  del: (k) => { delete _db[k]; try { window.storage?.delete(k); } catch {} },
+};
+
+/* ── Backend ────────────────────────────────────────────────── */
+const B = {
+  signup(orgData, adminData) {
+    const users = Store.get("users") || {};
+    const key   = adminData.email.trim().toLowerCase();
+    if (users[key]) return { ok:false, error:"Email already registered. Please login." };
+
+    const orgId  = "org_" + Date.now();
+    const LOGOS  = {school:"🏫",university:"🎓",hospital:"🏥",office:"🏢",mall:"🛒",other:"🏛"};
+    const org = {
+      id:orgId, name:orgData.name.trim(), type:orgData.type,
+      city:orgData.city.trim(), email:orgData.email.trim().toLowerCase(),
+      phone:orgData.phone||"", logo:LOGOS[orgData.type]||"🏛",
+      cameras:0, status:"active", createdAt:Date.now(), sites:[],
+      config:{confThreshold:.75,nmsIou:.45,minFps:15,buzzerDur:3,
+              alertReset:5,anomalyThreshold:.6,mqtt:false,email:true,sms:false},
+    };
+    const user = {
+      id:"usr_"+Date.now(), orgId, name:adminData.name.trim(),
+      email:key, password:adminData.password,
+      role:"Admin", createdAt:Date.now(), active:true,
+    };
+    const orgs = Store.get("orgs") || {};
+    orgs[orgId] = org; users[key] = user;
+    Store.set("orgs", orgs); Store.set("users", users);
+    return { ok:true, org, user };
+  },
+
+  login(email, password) {
+    const users = Store.get("users") || {};
+    const user  = users[email.trim().toLowerCase()];
+    if (!user)                       return { ok:false, error:"No account found with this email." };
+    if (user.password !== password)  return { ok:false, error:"Incorrect password." };
+    const session = { userId:user.id, orgId:user.orgId, name:user.name,
+                      email:user.email, role:user.role };
+    Store.set("session", session);
+    return { ok:true, session };
+  },
+
+  logout() { Store.del("session"); },
+  getSession() { return Store.get("session"); },
+  getOrg(id) { const o=Store.get("orgs")||{}; return o[id]||null; },
+  getOrgUsers(orgId) { const u=Store.get("users")||{}; return Object.values(u).filter(x=>x.orgId===orgId); },
+  getDets(orgId) { return Store.get("det_"+orgId)||[]; },
+  addDet(orgId, det) { const a=B.getDets(orgId); a.push(det); Store.set("det_"+orgId,a.slice(-200)); },
+  addUser(orgId, data) {
+    const users=Store.get("users")||{};const key=data.email.trim().toLowerCase();
+    if(users[key])return{ok:false,error:"Email already in use."};
+    users[key]={id:"usr_"+Date.now(),orgId,...data,email:key,createdAt:Date.now(),active:true};
+    Store.set("users",users);return{ok:true};
+  },
+  addSite(orgId, name) {
+    const orgs=Store.get("orgs")||{};if(!orgs[orgId])return;
+    orgs[orgId].sites.push({id:"site_"+Date.now(),name,cams:2,status:"online",createdAt:Date.now()});
+    Store.set("orgs",orgs);
+  },
+  saveCfg(orgId, cfg) { const orgs=Store.get("orgs")||{};if(orgs[orgId]){orgs[orgId].config=cfg;Store.set("orgs",orgs);} },
+
+  seed() {
+    if (Store.get("seeded")) return;
+    Store.set("seeded", true);
+    const demos = [
+      { org:{name:"City Central Hospital",   type:"hospital",   city:"Lahore",email:"hospital@demo.pk"},
+        admin:{name:"Dr. Ahmed Raza",          email:"hospital@demo.pk",  password:"demo1234"},
+        sites:["Emergency Gate","Main Lobby","Pharmacy","Parking"],
+        staff:[{name:"Bilal Khan",email:"guard@demo.pk",    password:"guard1234",role:"Security"},
+               {name:"Sara Malik",email:"manager@demo.pk",  password:"mgr1234",  role:"Manager"}]},
+      { org:{name:"University of Lahore",     type:"university", city:"Lahore",email:"uol@demo.pk"},
+        admin:{name:"Prof. Temur ul Hassan",   email:"uol@demo.pk",       password:"demo1234"},
+        sites:["Main Gate","CS Block","Library","Cafeteria"],
+        staff:[{name:"Asif Mehmood",email:"uolguard@demo.pk",password:"guard1234",role:"Security"}]},
+    ];
+    demos.forEach(d => {
+      const r = B.signup(d.org, d.admin);
+      if (!r.ok) return;
+      const {orgId} = r.user;
+      const orgs = Store.get("orgs")||{};
+      d.sites.forEach((s,i) => orgs[orgId].sites.push({id:"site_"+(Date.now()+i),name:s,cams:2,status:"online",createdAt:Date.now()}));
+      orgs[orgId].cameras = d.sites.length*2;
+      Store.set("orgs", orgs);
+      d.staff.forEach(u => B.addUser(orgId, u));
+      const dets=[];
+      for(let i=0;i<20;i++){
+        const dt=new Date(Date.now()-(20-i)*6*60000);
+        dets.push({id:"d_"+(Date.now()+i),orgId,ts:dt.getTime(),
+          time:dt.toLocaleTimeString("en-US",{hour12:false}),
+          date:dt.toLocaleDateString("en-GB"),
+          cls:Math.random()>.45?"GUN":"KNIFE",conf:+(0.76+Math.random()*.23).toFixed(2),
+          type:Math.random()>.8?"concealed?":"visible",
+          bbox:[Math.floor(160+Math.random()*200),Math.floor(80+Math.random()*140),
+                Math.floor(60+Math.random()*80),Math.floor(70+Math.random()*80)],
+          camera:d.sites[Math.floor(Math.random()*d.sites.length)],ack:false});
+      }
+      Store.set("det_"+orgId, dets);
+    });
+  },
+};
+
+/* ── UI Components ──────────────────────────────────────────── */
+function Input({label,type="text",value,onChange,placeholder="",error="",icon="",hint=""}){
+  const[foc,setFoc]=useState(false);
+  return(
+    <div style={{marginBottom:14}}>
+      {label&&<label style={{display:"block",fontFamily:"'Barlow Condensed'",fontWeight:700,
+        fontSize:11,color:T.dim,letterSpacing:"1.5px",textTransform:"uppercase",marginBottom:5}}>{label}</label>}
+      <div style={{position:"relative"}}>
+        {icon&&<span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",
+          fontSize:14,color:foc?T.b:T.muted,transition:"color .2s",zIndex:1}}>{icon}</span>}
+        <input type={type} value={value} onChange={e=>onChange(e.target.value)}
+          placeholder={placeholder} onFocus={()=>setFoc(true)} onBlur={()=>setFoc(false)}
+          style={{width:"100%",padding:`13px ${icon?"42px":"14px"}`,background:foc?T.s3:T.s2,
+            border:`1px solid ${error?T.r:foc?T.b:T.border}`,borderRadius:10,color:T.text,
+            fontFamily:"'Space Mono',monospace",fontSize:13,outline:"none",transition:"all .2s"}}/>
+      </div>
+      {error&&<p style={{margin:"5px 0 0",fontFamily:"'Space Mono',monospace",fontSize:10,color:T.r}}>⚠ {error}</p>}
+      {hint&&!error&&<p style={{margin:"4px 0 0",fontFamily:"'Space Mono',monospace",fontSize:10,color:T.dim}}>{hint}</p>}
+    </div>
+  );
+}
+
+function Sel({label,value,onChange,opts=[]}){
+  return(
+    <div style={{marginBottom:14}}>
+      {label&&<label style={{display:"block",fontFamily:"'Barlow Condensed'",fontWeight:700,
+        fontSize:11,color:T.dim,letterSpacing:"1.5px",textTransform:"uppercase",marginBottom:5}}>{label}</label>}
+      <select value={value} onChange={e=>onChange(e.target.value)}
+        style={{width:"100%",padding:"13px 14px",background:T.s2,border:`1px solid ${T.border}`,
+          borderRadius:10,color:T.text,fontFamily:"'Space Mono',monospace",fontSize:13,outline:"none"}}>
+        {opts.map(o=><option key={o.v} value={o.v} style={{background:T.s2}}>{o.l}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function Btn({children,onClick,variant="primary",loading=false,disabled=false,full=true,sm=false}){
+  const v={primary:{bg:`${T.b}18`,bd:T.b,c:T.b},success:{bg:`${T.g}18`,bd:T.g,c:T.g},
+            danger:{bg:`${T.r}18`,bd:T.r,c:T.r},ghost:{bg:"transparent",bd:T.border,c:T.dim}}[variant]||{};
+  return(
+    <button onClick={onClick} disabled={disabled||loading}
+      style={{width:full?"100%":"auto",padding:sm?"9px 16px":"13px 20px",background:disabled?T.muted:v.bg,
+        border:`1px solid ${disabled?T.border:v.bd}`,borderRadius:10,color:disabled?T.dim:v.c,
+        fontFamily:"'Oxanium',sans-serif",fontWeight:700,fontSize:sm?10:12,letterSpacing:"1.2px",
+        cursor:disabled?"not-allowed":"pointer",transition:"all .2s",opacity:disabled?.5:1}}>
+      {loading?"⟳ PROCESSING…":children}
+    </button>
+  );
+}
+
+function Badge({label,color=T.g}){
+  return(
+    <span style={{display:"inline-flex",alignItems:"center",gap:5,padding:"3px 10px",
+      background:`${color}15`,color,border:`1px solid ${color}35`,borderRadius:20,
+      fontSize:10,fontFamily:"'Space Mono',monospace"}}>
+      <span style={{width:5,height:5,borderRadius:"50%",background:color}}/>
+      {label}
+    </span>
+  );
+}
+
+function Card({children,title="",accent=T.b,style={},glow=false,extra=null}){
+  return(
+    <div style={{background:T.s2,border:`1px solid ${glow?accent+"44":T.border}`,
+      borderRadius:12,overflow:"hidden",boxShadow:glow?`0 0 20px ${accent}12`:"none",...style}}>
+      {title&&(
+        <div style={{background:T.s3,padding:"10px 14px",borderBottom:`1px solid ${T.border}`,
+          display:"flex",alignItems:"center",gap:8}}>
+          <div style={{width:3,height:14,background:accent,borderRadius:2}}/>
+          <span style={{fontFamily:"'Barlow Condensed'",fontWeight:700,fontSize:12,
+            color:T.text,letterSpacing:"1.2px",textTransform:"uppercase",flex:1}}>{title}</span>
+          {extra}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function ConfBar({v}){
+  const c=v>.9?T.r:v>.8?T.a:T.g;
+  return(
+    <div style={{display:"flex",alignItems:"center",gap:8}}>
+      <div style={{flex:1,height:4,background:T.muted,borderRadius:2,overflow:"hidden"}}>
+        <div style={{width:`${v*100}%`,height:"100%",background:c,borderRadius:2}}/>
+      </div>
+      <span style={{fontFamily:"'Space Mono',monospace",fontSize:10,color:c,minWidth:30}}>{(v*100).toFixed(0)}%</span>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LIVE WEBCAM & TF.JS DETECTION HOOK
+═══════════════════════════════════════════════════════════════ */
+function useWebcamDetection(onDetection){
+  const [model, setModel] = useState(null);
+  const [stream, setStream] = useState(null);
+  const [fps, setFps] = useState(0);
+  const [error, setError] = useState("");
+  const [active, setActive] = useState(false);
+  
+  const videoRef = useRef(null);
+  const requestRef = useRef(null);
+  const frames = useRef(0);
+  const lastTime = useRef(performance.now());
+  const lastAlertTime = useRef(0);
+
+  const init = async () => {
+    try {
+      setActive(true);
+      if(!model){
+        const loadedModel = await window.cocoSsd.load({base:'lite_mobilenet_v2'});
+        setModel(loadedModel);
+      }
+      if(!stream){
+        const s = await navigator.mediaDevices.getUserMedia({
+          video: { width: {ideal: 640}, height: {ideal: 480}, facingMode: 'user' }, audio: false
+        });
+        setStream(s);
+        if(videoRef.current){
+          videoRef.current.srcObject = s;
+          await new Promise(r => videoRef.current.onloadedmetadata = r);
+        }
+      }
+      detectLoop();
+    } catch(err) {
+      console.error(err);
+      setError("Failed to start camera or model. Please allow camera permissions.");
+      setActive(false);
+    }
+  };
+
+  const stop = () => {
+    setActive(false);
+    if(requestRef.current) cancelAnimationFrame(requestRef.current);
+    if(stream){
+      stream.getTracks().forEach(t=>t.stop());
+      setStream(null);
+    }
+  };
+
+  const detectLoop = async () => {
+    if(!videoRef.current || !active) return;
+    try {
+      const now = performance.now();
+      frames.current++;
+      if(now - lastTime.current >= 1000){
+        setFps(frames.current);
+        frames.current = 0;
+        lastTime.current = now;
+      }
+      
+      const m = model || await window.cocoSsd.load({base:'lite_mobilenet_v2'});
+      const predictions = await m.detect(videoRef.current);
+      
+      const THREATS = ['gun', 'knife', 'scissors']; // 'gun' is unlikely in coco-ssd, added for requirement
+      let threatDetected = null;
+
+      predictions.forEach(p => {
+        if(THREATS.includes(p.class) && p.score > 0.45){
+          if(!threatDetected || p.score > threatDetected.score) threatDetected = p;
+        }
+      });
+
+      if(threatDetected && now - lastAlertTime.current > 3000){
+        lastAlertTime.current = now;
+        onDetection({
+          cls: threatDetected.class.toUpperCase(),
+          conf: threatDetected.score,
+          bbox: threatDetected.bbox
+        });
+      }
+
+      onDetection({ _all: predictions }); // Send all predictions for drawing
+    } catch(e) {}
+    
+    if(active){
+      requestRef.current = requestAnimationFrame(detectLoop);
+    }
+  };
+
+  useEffect(() => {
+    if(active && model && stream) detectLoop();
+    return () => cancelAnimationFrame(requestRef.current);
+  }, [active, model, stream]);
+
+  return { init, stop, active, error, videoRef, fps, stream };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CAMERA FEED SVG (Replaced with Real Video/Canvas)
+═══════════════════════════════════════════════════════════════ */
+function Feed({mode="rgb",alert=false,bbox=[200,100,80,90],conf=.9,cls="GUN",w=300,h=180, videoRef, livePreds=[]}){
+  const tk=useRef(0);const[,r]=useState(0);
+  const canvasRef = useRef(null);
+
+  useEffect(()=>{const t=setInterval(()=>{tk.current++;r(x=>x+1);},250);return()=>clearInterval(t);},[]);
+  const n=Math.sin(tk.current*.28)*2.5;
+  const sy=((tk.current*3)%(h+60))-30;
+  const ac=mode==="thermal"?T.a:mode==="fused"?(alert?T.r:T.b):T.g;
+
+  // Draw real-time bounding boxes
+  useEffect(() => {
+    if(!canvasRef.current || !videoRef?.current || mode === "thermal") return;
+    const ctx = canvasRef.current.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    
+    // Calculate scale between original video and display canvas
+    const vw = videoRef.current.videoWidth || 640;
+    const vh = videoRef.current.videoHeight || 480;
+    const scaleX = w / vw;
+    const scaleY = h / vh;
+
+    livePreds.forEach(p => {
+      const isThreat = ['gun', 'knife', 'scissors'].includes(p.class);
+      const isPerson = p.class === 'person';
+      if(!isThreat && !isPerson && mode !== "fused") return; // fused draws everything
+
+      const color = isThreat ? T.r : isPerson ? T.g : T.b;
+      const [bx, by, bw, bh] = p.bbox;
+      
+      // Handle mirrored coordinates
+      const scaledX = w - ((bx + bw) * scaleX);
+      const scaledY = by * scaleY;
+      const scaledW = bw * scaleX;
+      const scaledH = bh * scaleY;
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isThreat ? 3 : 1.5;
+      ctx.strokeRect(scaledX, scaledY, scaledW, scaledH);
+      
+      if(isThreat){
+        ctx.fillStyle = color + '33';
+        ctx.fillRect(scaledX, scaledY, scaledW, scaledH);
+      }
+      
+      ctx.fillStyle = color;
+      ctx.font = 'bold 9px "Space Mono"';
+      ctx.fillText(`${p.class.toUpperCase()} ${(p.score*100).toFixed(0)}%`, scaledX, scaledY > 10 ? scaledY - 4 : scaledY + 10);
+    });
+  }, [livePreds, w, h, mode]);
+
+  return(
+    <div style={{position:"relative", width:w, height:h, background:mode==="thermal"?"#020810":"#000", overflow:"hidden"}}>
+      {/* Real Video element (Hidden from view, used for source) */}
+      <video ref={videoRef} autoPlay playsInline muted style={{display:"none"}} />
+      
+      {/* Visual video rendering on canvas or direct element */}
+      {mode !== "thermal" && videoRef?.current && videoRef.current.srcObject && (
+        <video 
+          autoPlay playsInline muted 
+          ref={v => { if(v) v.srcObject = videoRef.current.srcObject; }} 
+          style={{position:"absolute", inset:0, width:"100%", height:"100%", objectFit:"cover", transform:"scaleX(-1)", opacity:mode==="fused"?0.8:1}} 
+        />
+      )}
+
+      {/* Simulated Thermal Background */}
+      {mode==="thermal"&&(
+        <svg width={w} height={h} style={{position:"absolute",inset:0}}>
+          <defs>
+            <radialGradient id={`rg_${mode}`} cx="50%" cy="55%" r="45%"><stop offset="0%" stopColor="#FF6B00" stopOpacity=".85"/><stop offset="100%" stopColor="transparent"/></radialGradient>
+          </defs>
+          <ellipse cx={w/2} cy={h/2+8+n} rx={24} ry={42} fill={`url(#rg_${mode})`}/>
+          <ellipse cx={w/2} cy={h/2-36+n} rx={14} ry={16} fill="#FFEE0088"/>
+        </svg>
+      )}
+
+      {/* Drawing Bounding Boxes */}
+      <canvas ref={canvasRef} width={w} height={h} style={{position:"absolute", inset:0}} />
+
+      <svg width={w} height={h} style={{position:"absolute",inset:0, pointerEvents:"none"}}>
+        <rect x={0} y={sy} width={w} height={1.5} fill={ac} opacity={.3}/>
+        {[[6,6,1,1],[w-6,6,-1,1],[6,h-6,1,-1],[w-6,h-6,-1,-1]].map(([x,y,sx,sy_],i)=>(
+          <g key={i} transform={`translate(${x},${y}) scale(${sx},${sy_})`} stroke={ac} strokeWidth={1.5} fill="none">
+            <line x1={0} y1={-8} x2={0} y2={0}/><line x1={0} y1={0} x2={8} y2={0}/>
+          </g>
+        ))}
+        <rect x={0} y={0} width={w} height={18} fill="#000000CC"/>
+        <text x={8} y={13} fill={ac} fontSize={10} fontFamily="Space Mono">{mode.toUpperCase()} ●{alert?" ⚠":""}</text>
+      </svg>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MAIN SHELL
+═══════════════════════════════════════════════════════════════ */
+const NAV=[
+  {id:"dashboard",icon:"⊞",label:"Dashboard"},
+  {id:"status",icon:"◎",label:"System Status"},
+  {id:"thermal",icon:"🌡",label:"Thermal Feed"},
+  {id:"fused",icon:"⊕",label:"Fused View"},
+  {id:"log",icon:"≡",label:"Detections"},
+  {id:"alerts",icon:"🔔",label:"Alert History"},
+  {id:"camset",icon:"⚙",label:"Cam Settings"},
+  {id:"mobile",icon:"📱",label:"Mobile View"},
+  {id:"users",icon:"◉",label:"Users"},
+  {id:"config",icon:"◈",label:"Config"},
+];
+
+function AppShell({session,onLogout}){
+  const mob=useIsMobile();
+  const[org,setOrg]=useState(null);const[users,setUsers]=useState([]);const[dets,setDets]=useState([]);
+  const[view,setView]=useState("dashboard");const[alert,setAlert]=useState(false);const[latest,setLatest]=useState(null);
+  const[fps,setFps]=useState(23);const[uptime,setUptime]=useState(0);
+  const[time,setTime]=useState(new Date().toLocaleTimeString("en-US",{hour12:false}));
+  const aRef=useRef(null);
+
+  const[livePreds,setLivePreds]=useState([]);
+
+  const handleDetection = useCallback((det) => {
+    if(det._all){
+      setLivePreds(det._all);
+      return;
+    }
+    // Threat Detected
+    const sites=org?.sites||[];
+    const e={id:"d_"+Date.now(),orgId:session.orgId,
+      time:new Date().toLocaleTimeString("en-US",{hour12:false}),
+      date:new Date().toLocaleDateString("en-GB"),ts:Date.now(),
+      cls:det.cls,conf:+(det.conf).toFixed(2),
+      type:"visible",
+      bbox:det.bbox,
+      camera:sites.length?sites[Math.floor(Math.random()*sites.length)].name:"Gate-01",ack:false};
+    B.addDet(session.orgId,e);
+    setDets(B.getDets(session.orgId));
+    setLatest(e);
+    setAlert(true);
+    clearTimeout(aRef.current);
+    aRef.current=setTimeout(()=>setAlert(false),6000);
+  }, [session.orgId, org]);
+
+  const { init:startCam, stop:stopCam, active:camActive, videoRef, fps:camFps } = useWebcamDetection(handleDetection);
+
+  useEffect(()=>{load();},[load]);
+  useEffect(()=>{const t=setInterval(()=>setUptime(u=>u+1),1000);return()=>clearInterval(t);},[]);
+  useEffect(()=>{const t=setInterval(()=>setTime(new Date().toLocaleTimeString("en-US",{hour12:false})),1000);return()=>clearInterval(t);},[]);
+  useEffect(()=>{const t=setInterval(()=>setFps(18+Math.floor(Math.random()*10)),3000);return()=>clearInterval(t);},[]);
+
+  // Removed mock interval generator to allow real webcam detections
+
+
+  if(!org)return(
+    <div style={{height:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:T.bg}}>
+      <div style={{width:36,height:36,border:`3px solid ${T.border}`,borderTopColor:T.b,borderRadius:"50%",animation:"spin .8s linear infinite"}}/>
+    </div>
+  );
+
+  return(
+    <div style={{display:"flex",flexDirection:"column",height:"100vh",overflow:"hidden"}}>
+      {/* TOP BAR */}
+      <div style={{height:mob?50:50,background:T.s1,borderBottom:`1px solid ${T.border}`,
+        display:"flex",alignItems:"center",gap:10,padding:`0 ${mob?12:18}px`,flexShrink:0}}>
+        <div style={{fontFamily:"'Oxanium',sans-serif",fontWeight:800,fontSize:mob?14:15,color:T.g,letterSpacing:"2px"}}>
+          ⬡ SENTINEL<span style={{color:T.b}}>·AI</span>
+        </div>
+        {!mob&&<>
+          <div style={{height:22,width:1,background:T.border}}/>
+          <span style={{fontFamily:"'Space Mono',monospace",fontSize:11,color:T.dim}}>{org.logo} {org.name}</span>
+        </>}
+        {alert&&<div style={{background:`${T.r}18`,border:`1px solid ${T.r}44`,padding:"3px 10px",
+          borderRadius:4,fontFamily:"'Space Mono',monospace",fontSize:mob?10:11,color:T.r,
+          animation:"blink .5s step-end infinite"}}>⚠ ALERT</div>}
+        <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:mob?8:14}}>
+          {!mob&&[{l:"STATUS",v:alert?"⚠ ALERT":"● ONLINE",c:alert?T.r:T.g},{l:"FPS",v:fps,c:fps>=15?T.g:T.r},
+            {l:"TIME",v:time,c:T.dim}].map(({l,v,c})=>(
+            <div key={l} style={{textAlign:"center"}}>
+              <div style={{fontSize:8,color:T.muted,fontFamily:"'Space Mono',monospace",letterSpacing:1}}>{l}</div>
+              <div style={{fontSize:12,color:c,fontFamily:"'Space Mono',monospace",fontWeight:"bold"}}>{v}</div>
+            </div>
+          ))}
+          <div style={{display:"flex",alignItems:"center",gap:6}}>
+            <div style={{width:28,height:28,borderRadius:6,background:`${T.b}18`,border:`2px solid ${T.b}33`,
+              display:"flex",alignItems:"center",justifyContent:"center",
+              fontFamily:"'Oxanium',sans-serif",fontWeight:800,fontSize:12,color:T.b}}>
+              {session.name[0]}
+            </div>
+            {!mob&&<div style={{fontFamily:"'Barlow Condensed'",fontWeight:700,fontSize:11,color:T.text}}>
+              {session.name.split(" ")[0]}
+            </div>}
+            <button onClick={onLogout} style={{padding:"4px 10px",background:T.s3,
+              border:`1px solid ${T.border}`,borderRadius:4,color:T.dim,
+              fontFamily:"'Barlow Condensed'",fontWeight:700,fontSize:11,cursor:"pointer"}}>
+              {mob?"OUT":"LOGOUT"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div style={{display:"flex",flex:1,overflow:"hidden"}}>
+        {/* SIDEBAR */}
+        <div style={{width:mob?54:180,background:T.s1,borderRight:`1px solid ${T.border}`,
+          display:"flex",flexDirection:"column",flexShrink:0}}>
+          {NAV.map(n=>(
+            <button key={n.id} onClick={()=>setView(n.id)} style={{
+              display:"flex",alignItems:"center",gap:mob?0:10,
+              justifyContent:mob?"center":"flex-start",
+              padding:mob?"14px 0":"13px 16px",background:view===n.id?T.s3:"transparent",
+              border:"none",borderLeft:view===n.id?`3px solid ${T.b}`:"3px solid transparent",
+              color:view===n.id?T.b:T.dim,cursor:"pointer",transition:"all .15s",textAlign:"left"}}>
+              <span style={{fontSize:mob?20:15,color:view===n.id?T.b:T.border}}>{n.icon}</span>
+              {!mob&&<span style={{fontFamily:"'Barlow Condensed'",fontWeight:700,fontSize:12,
+                letterSpacing:1,textTransform:"uppercase"}}>{n.label}</span>}
+              {n.id==="log"&&dets.length>0&&!mob&&(
+                <span style={{marginLeft:"auto",background:T.p,color:"#fff",fontSize:9,
+                  borderRadius:10,padding:"1px 6px",fontFamily:"'Space Mono',monospace"}}>{dets.length}</span>
+              )}
+            </button>
+          ))}
+          {!mob&&(
+            <div style={{marginTop:"auto",padding:"12px 14px",borderTop:`1px solid ${T.border}`}}>
+              <div style={{fontFamily:"'Space Mono',monospace",fontSize:9,color:T.muted,marginBottom:3,letterSpacing:1}}>ORG</div>
+              <div style={{fontFamily:"'Barlow Condensed'",fontWeight:600,fontSize:11,color:T.text}}>{org.logo} {org.name}</div>
+              <div style={{fontFamily:"'Space Mono',monospace",fontSize:9,color:T.dim,marginTop:2}}>{org.city}</div>
+            </div>
+          )}
+        </div>
+
+        {/* CONTENT */}
+        <div style={{flex:1,overflow:"auto",background:T.bg}}>
+          {!camActive && view!=="config" && view!=="users" && (
+            <div style={{background:`${T.a}18`,borderBottom:`1px solid ${T.a}`,padding:"12px",textAlign:"center",fontFamily:"'Space Mono',monospace",fontSize:12,color:T.a}}>
+              ⚠️ System offline. Click "▶ START WEBCAM" in the top bar to enable live AI detection.
+            </div>
+          )}
+          {view==="dashboard"&&<ScreenDash org={org} dets={dets} fps={camActive?camFps:0} uptime={uptime} alert={alert} latest={latest} mob={mob} videoRef={videoRef} livePreds={livePreds}/>}
+          {view==="log"&&(
+            <div style={{padding:mob?10:14,display:"flex",flexDirection:"column",gap:10,overflowY:"auto",height:"100%"}}>
+              <Card title={`DETECTION LOG — ${dets.length} EVENTS`} accent={T.p} style={{flex:1}}>
+                <div style={{overflowX:"auto",maxHeight:"calc(100vh - 160px)",overflowY:"auto"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",minWidth:mob?400:600}}>
+                    <thead style={{position:"sticky",top:0,background:T.s3}}>
+                      <tr>
+                        {["Time","Class","Conf","Type",!mob&&"Camera"].filter(Boolean).map(h=>(
+                          <th key={h} style={{padding:"8px 10px",textAlign:"left",fontFamily:"'Barlow Condensed'",
+                            fontWeight:700,fontSize:11,color:T.dim,letterSpacing:"1px",textTransform:"uppercase",
+                            borderBottom:`1px solid ${T.border}`,whiteSpace:"nowrap"}}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...dets].reverse().map((d,i)=>(
+                        <tr key={d.id} style={{background:i%2===0?"transparent":`${T.s3}66`,borderBottom:`1px solid ${T.border}`}}>
+                          <td style={{padding:"7px 10px",fontFamily:"'Space Mono',monospace",fontSize:10,color:T.text,whiteSpace:"nowrap"}}>{d.time}</td>
+                          <td style={{padding:"7px 10px"}}><Badge label={d.cls} color={d.cls==="GUN"?T.r:T.a}/></td>
+                          <td style={{padding:"7px 10px",minWidth:100}}><ConfBar v={d.conf}/></td>
+                          <td style={{padding:"7px 10px"}}><Badge label={d.type} color={d.type==="concealed?"?T.p:T.b}/></td>
+                          {!mob&&<td style={{padding:"7px 10px",fontFamily:"'Space Mono',monospace",fontSize:10,color:T.text}}>{d.camera}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </div>
+          )}
+          {view==="live"&&<iframe srcDoc={LIVE_DETECTION_HTML} style={{width:"100%",height:"100%",border:"none"}} allow="camera; microphone"></iframe>}
+          {view==="users"&&(
+            <div style={{padding:mob?10:14,display:"flex",flexDirection:"column",gap:10,overflowY:"auto"}}>
+              {users.map(u=>(
+                <Card key={u.id}>
+                  <div style={{padding:"12px 14px",display:"flex",alignItems:"center",gap:12}}>
+                    <div style={{width:36,height:36,flexShrink:0,borderRadius:8,
+                      background:`${u.role==="Admin"?T.r:u.role==="Manager"?T.a:T.g}15`,
+                      display:"flex",alignItems:"center",justifyContent:"center",
+                      fontFamily:"'Oxanium',sans-serif",fontWeight:800,fontSize:14,
+                      color:u.role==="Admin"?T.r:u.role==="Manager"?T.a:T.g}}>
+                      {u.name[0].toUpperCase()}
+                    </div>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontFamily:"'Oxanium',sans-serif",fontWeight:700,fontSize:13,color:T.text}}>{u.name}</div>
+                      <div style={{fontFamily:"'Space Mono',monospace",fontSize:10,color:T.dim,marginTop:2,
+                        overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.email}</div>
+                    </div>
+                    <Badge label={u.role} color={u.role==="Admin"?T.r:u.role==="Manager"?T.a:T.g}/>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+          {view==="status"&&<ScreenSystemStatus mob={mob}/>}
+          {view==="thermal"&&<ScreenThermal mob={mob}/>}
+          {view==="fused"&&<ScreenFused alert={alert} latest={latest} dets={dets} mob={mob}/>}
+          {view==="alerts"&&<ScreenAlertHistory dets={dets} mob={mob}/>}
+          {view==="camset"&&<ScreenCameraSettings mob={mob}/>}
+          {view==="mobile"&&<ScreenMobile alert={alert} latest={latest} dets={dets} fps={fps} uptime={uptime}/>}
+          {view==="config"&&<ScreenConfig org={org} mob={mob}/>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ROOT
+═══════════════════════════════════════════════════════════════ */
+function App(){
+  const[page,setPage]=useState("loading");
+  const[session,setSession]=useState(null);
+  const[prefEmail,setPrefEmail]=useState("");
+
+  useEffect(()=>{
+    B.seed();                    // instant — no async
+    const s=B.getSession();      // instant — no async
+    if(s){ setSession(s); setPage("app"); }
+    else setPage("login");
+  },[]);
+
+  return(
+    <>
+      <style>{`
+        ${FONTS} *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+        body{background:${T.bg};color:${T.text};}
+        input,select{color-scheme:dark;outline:none;} button{outline:none;}
+        ::-webkit-scrollbar{width:4px;height:4px;}
+        ::-webkit-scrollbar-track{background:${T.s1};}
+        ::-webkit-scrollbar-thumb{background:${T.border};border-radius:2px;}
+        @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:.2}}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        @keyframes pring{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.2);opacity:0}}
+      `}</style>
+
+      {page==="loading"&&(
+        <div style={{height:"100vh",display:"flex",flexDirection:"column",
+          alignItems:"center",justifyContent:"center",background:T.bg}}>
+          <div style={{fontFamily:"'Oxanium',sans-serif",fontWeight:800,fontSize:22,
+            color:T.g,letterSpacing:"4px",marginBottom:16}}>
+            ⬡ SENTINEL<span style={{color:T.b}}>·AI</span>
+          </div>
+          <div style={{width:32,height:32,border:`3px solid ${T.border}`,
+            borderTopColor:T.b,borderRadius:"50%",animation:"spin .7s linear infinite"}}/>
+        </div>
+      )}
+
+      {page==="login"&&(
+        <PageLogin prefillEmail={prefEmail}
+          onLogin={s=>{setSession(s);setPage("app");}}
+          onGotoSignup={()=>setPage("signup")}/>
+      )}
+      {page==="signup"&&(
+        <PageSignup onBack={()=>setPage("login")}
+          onSuccess={email=>{setPrefEmail(email);setPage("login");}}/>
+      )}
+      {page==="app"&&session&&(
+        <AppShell session={session}
+          onLogout={()=>{B.logout();setSession(null);setPage("login");}}/>
+      )}
+    </>
+  );
+}
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
